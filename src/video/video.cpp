@@ -1,48 +1,28 @@
 #include "video.hpp"
 
 #include "../client/http_client.hpp"
-#include "../modules/cache.hpp"
-#include "../modules/version.hpp"
+#include "../core/url.hpp"
 #include "../parser/page_data.hpp"
 
 #include <algorithm>
+#include <memory>
+#include <string>
+#include <vector>
+
+#ifndef HANIMEPP_ANDROID
+#include "../modules/cache.hpp"
+#include "../modules/version.hpp"
+
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
-#include <libxml/uri.h>
-#include <libxml/xmlmemory.h>
-#include <memory>
-#include <string>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#include <vector>
+#endif
 
 namespace hanimepp {
 namespace {
-
-struct XmlCharDeleter {
-    void operator()(xmlChar* ptr) const noexcept {
-        if (ptr) xmlFree(ptr);
-    }
-};
-using UniqueXmlChar = std::unique_ptr<xmlChar, XmlCharDeleter>;
-
-std::string resolve_url(std::string_view url, std::string_view base) {
-    if (url.empty()) {
-        return {};
-    }
-    const std::string url_str{url};
-    const std::string base_str{base};
-    UniqueXmlChar resolved{xmlBuildURI(
-        reinterpret_cast<const xmlChar*>(url_str.c_str()),
-        reinterpret_cast<const xmlChar*>(base_str.c_str())
-    )};
-    if (!resolved) {
-        return url_str;
-    }
-    return reinterpret_cast<const char*>(resolved.get());
-}
 
 std::string_view path_of(std::string_view url) {
     const auto scheme = url.find("://");
@@ -255,6 +235,7 @@ std::vector<VideoVariant> parse_master_playlist(
     return variants;
 }
 
+#ifndef HANIMEPP_ANDROID
 struct VariantChoice {
     const VideoVariant* variant{nullptr};
     bool downscale{false};
@@ -309,6 +290,7 @@ VariantChoice choose_variant(
     choice.downscale = false;
     return choice;
 }
+#endif
 
 } // namespace
 
@@ -447,6 +429,7 @@ std::expected<VideoStream, ScrapeError> resolve_video_stream(std::string_view pa
     };
 }
 
+#ifndef HANIMEPP_ANDROID
 std::expected<void, ScrapeError> play_video(
     const VideoStream& video,
     int quality_height
@@ -519,5 +502,6 @@ std::expected<void, ScrapeError> play_video(
     }
     return {};
 }
+#endif
 
 } // namespace hanimepp

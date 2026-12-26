@@ -33,8 +33,10 @@ pkg_check_modules(SIXEL REQUIRED IMPORTED_TARGET libsixel)
 add_executable(hanimepp
     src/main.cpp
     src/client/http_client.cpp
+    src/core/url.cpp
     src/parser/html_parser.cpp
     src/parser/page_data.cpp
+    src/parser/series_parser.cpp
     src/modules/cache.cpp
     src/modules/categories.cpp
     src/ui/image.cpp

@@ -1,96 +1,144 @@
 package moe.hanimepp
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import moe.hanimepp.ui.components.GroupedCard
-import moe.hanimepp.ui.components.IosButton
-import moe.hanimepp.ui.components.IosButtonStyle
-import moe.hanimepp.ui.components.IosLargeTitle
-import moe.hanimepp.ui.components.IosSectionHeader
+import androidx.compose.ui.platform.LocalContext
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import moe.hanimepp.ui.components.FloatingPillBottomBar
+import moe.hanimepp.ui.components.PillNavItem
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             HanimeppTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background,
-                ) {
-                    HomeScreen()
-                }
+                HanimeppApp()
             }
         }
     }
 }
 
-private val HanimeppColors = darkColorScheme(
-    primary = Color.White,
-    onPrimary = Color.Black,
-    background = Color.Black,
-    onBackground = Color.White,
-    surface = Color(0xFF121214),
-    onSurface = Color.White,
-    surfaceVariant = Color(0xFF1C1C1E),
-    onSurfaceVariant = Color(0xFFB3B3B8),
-    outline = Color(0xFF3A3A3C),
+data class PlaybackRequest(
+    val series: SeriesDetail,
+    val episode: Episode,
 )
 
 @Composable
-fun HanimeppTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = HanimeppColors, content = content)
-}
+fun HanimeppApp() {
+    val context = LocalContext.current
+    val preferences = remember {
+        context.getSharedPreferences("hanimepp_preferences", Context.MODE_PRIVATE)
+    }
+    var preferredQuality by rememberSaveable {
+        mutableIntStateOf(preferences.getInt("quality_index", 0))
+    }
+    var currentTab by rememberSaveable { mutableStateOf("videos") }
+    var selectedSeries by remember { mutableStateOf<SeriesCard?>(null) }
+    var playbackRequest by remember { mutableStateOf<PlaybackRequest?>(null) }
+    val hazeState = rememberHazeState()
 
-@Composable
-private fun HomeScreen() {
-    Column(
+    BackHandler(enabled = playbackRequest != null) {
+        playbackRequest = null
+    }
+    BackHandler(enabled = playbackRequest == null && selectedSeries != null) {
+        selectedSeries = null
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp)
-            .padding(top = 48.dp),
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        IosLargeTitle(
-            title = "hanimepp",
-            subtitle = "Version ${BuildConfig.VERSION_NAME}",
-        )
-        Spacer(Modifier.height(20.dp))
-
-        IosSectionHeader(text = "Status")
-        Spacer(Modifier.height(8.dp))
-        GroupedCard {
-            Column(Modifier.padding(16.dp)) {
-                Text(
-                    text = "Android shell ready",
-                    style = MaterialTheme.typography.bodyLarge,
+        val playback = playbackRequest
+        val series = selectedSeries
+        when {
+            playback != null -> {
+                PlayerScreen(
+                    request = playback,
+                    initialQualityIndex = preferredQuality,
+                    onQualityChanged = { index ->
+                        preferredQuality = index
+                        preferences.edit().putInt("quality_index", index).apply()
+                    },
+                    onBack = { playbackRequest = null },
                 )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "C++ backend integration comes next.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            }
+
+            series != null -> {
+                SeriesDetailScreen(
+                    seriesUrl = series.url,
+                    onBack = { selectedSeries = null },
+                    onPlay = { detail, episode ->
+                        playbackRequest = PlaybackRequest(detail, episode)
+                    },
+                )
+            }
+
+            else -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .hazeSource(hazeState),
+                ) {
+                    when (currentTab) {
+                        "settings" -> SettingsScreen(
+                            preferredQualityIndex = preferredQuality,
+                            onPreferredQualityChanged = { index ->
+                                preferredQuality = index
+                                preferences.edit().putInt("quality_index", index).apply()
+                            },
+                        )
+
+                        else -> VideosScreen(
+                            onSeriesClick = { card -> selectedSeries = card },
+                        )
+                    }
+                }
+
+                val items = remember {
+                    listOf(
+                        PillNavItem(
+                            route = "videos",
+                            title = "Videos",
+                            selectedIcon = Icons.Filled.PlayArrow,
+                            unselectedIcon = Icons.Filled.PlayArrow,
+                        ),
+                        PillNavItem(
+                            route = "settings",
+                            title = "Settings",
+                            selectedIcon = Icons.Filled.Settings,
+                            unselectedIcon = Icons.Filled.Settings,
+                        ),
+                    )
+                }
+                FloatingPillBottomBar(
+                    items = items,
+                    currentRoute = currentTab,
+                    onSelect = { item -> currentTab = item.route },
+                    hazeState = hazeState,
+                    modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
         }
-
-        Spacer(Modifier.height(16.dp))
-        IosButton(
-            text = "Coming soon",
-            onClick = {},
-            style = IosButtonStyle.Tonal,
-        )
     }
 }

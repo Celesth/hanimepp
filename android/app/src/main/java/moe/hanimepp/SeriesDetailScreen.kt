@@ -1,0 +1,334 @@
+package moe.hanimepp
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import moe.hanimepp.ui.components.GroupedCard
+import moe.hanimepp.ui.components.IosButton
+import moe.hanimepp.ui.components.IosButtonStyle
+import moe.hanimepp.ui.components.IosPill
+import moe.hanimepp.ui.components.IosSectionHeader
+
+@Composable
+fun SeriesDetailScreen(
+    seriesUrl: String,
+    onBack: () -> Unit,
+    onPlay: (SeriesDetail, Episode) -> Unit,
+) {
+    var state by remember(seriesUrl) { mutableStateOf<LoadState<SeriesDetail>>(LoadState.Loading) }
+    var reloadToken by remember(seriesUrl) { mutableIntStateOf(0) }
+    var selectedIndex by remember(seriesUrl) { mutableIntStateOf(0) }
+
+    LaunchedEffect(seriesUrl, reloadToken) {
+        state = LoadState.Loading
+        state = try {
+            LoadState.Success(NativeApi.fetchSeries(seriesUrl))
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            LoadState.Error(error.message ?: "Could not load this series.")
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IosButton(
+                text = "Back",
+                onClick = onBack,
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                style = IosButtonStyle.Tonal,
+                height = 40.dp,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "Series",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        when (val current = state) {
+            LoadState.Loading -> Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                LoadingCard("Loading series…")
+            }
+
+            is LoadState.Error -> Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                MessageCard(
+                    title = "Couldn't load series",
+                    message = current.message,
+                    actionText = "Try again",
+                    onAction = { reloadToken++ },
+                )
+            }
+
+            is LoadState.Success -> {
+                val series = current.value
+                val effectiveIndex = if (series.episodes.isEmpty()) {
+                    0
+                } else {
+                    selectedIndex.coerceIn(0, series.episodes.lastIndex)
+                }
+                val selectedEpisode = series.episodes.getOrNull(effectiveIndex)
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        item {
+                            SeriesHeader(series)
+                        }
+                        if (series.synopsis.isNotBlank()) {
+                            item {
+                                Column {
+                                    IosSectionHeader("Synopsis")
+                                    Spacer(Modifier.height(8.dp))
+                                    GroupedCard(modifier = Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = series.synopsis,
+                                            modifier = Modifier.padding(16.dp),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        item {
+                            IosSectionHeader("Episodes (${series.episodes.size})")
+                        }
+                        if (series.episodes.isEmpty()) {
+                            item {
+                                MessageCard(
+                                    title = "No episodes",
+                                    message = "This series doesn't have any playable episodes yet.",
+                                )
+                            }
+                        } else {
+                            itemsIndexed(
+                                items = series.episodes,
+                                key = { index, episode -> "$index:${episode.url}" },
+                            ) { index, episode ->
+                                EpisodeRow(
+                                    episode = episode,
+                                    index = index,
+                                    selected = index == effectiveIndex,
+                                    onClick = { selectedIndex = index },
+                                )
+                            }
+                        }
+                    }
+
+                    if (selectedEpisode != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.background)
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                        ) {
+                            IosButton(
+                                text = "Play Episode ${episodeNumber(selectedEpisode, effectiveIndex)}",
+                                onClick = { onPlay(series, selectedEpisode) },
+                                icon = Icons.Filled.PlayArrow,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeriesHeader(series: SeriesDetail) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        PosterImage(
+            url = series.coverUrl,
+            contentDescription = series.title,
+            modifier = Modifier
+                .width(176.dp)
+                .height(252.dp)
+                .clip(PosterShape),
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = series.title,
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center,
+        )
+        val metadata = buildList {
+            if (series.brand.isNotBlank()) add(series.brand)
+            if (series.year.isNotBlank()) add(series.year)
+            if (series.status.isNotBlank()) add(humanStatus(series.status))
+            if (series.views.isNotBlank()) add("${series.views} views")
+        }
+        if (metadata.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = metadata.joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (series.tags.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                series.tags.forEach { tag ->
+                    IosPill(
+                        text = tag,
+                        container = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f),
+                        content = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeRow(
+    episode: Episode,
+    index: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    GroupedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (selected) {
+                            MaterialTheme.colorScheme.onBackground
+                        } else {
+                            Color(0xFF2C2C2E)
+                        }
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = episodeNumber(episode, index).toString(),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.background
+                    } else {
+                        MaterialTheme.colorScheme.onBackground
+                    },
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = episodeTitle(episode, index),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (selected) "Selected" else "Tap to select",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (selected) {
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = "Selected",
+                    tint = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+        }
+    }
+}
