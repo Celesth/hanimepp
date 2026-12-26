@@ -1,4 +1,4 @@
-package com.matuncnn.hanimepp
+package moe.hanimepp
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -16,11 +16,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.matuncnn.app.ui.components.GroupedCard
-import com.matuncnn.app.ui.components.IosButton
-import com.matuncnn.app.ui.components.IosButtonStyle
-import com.matuncnn.app.ui.components.IosLargeTitle
-import com.matuncnn.app.ui.components.IosSectionHeader
+import moe.hanimepp.ui.components.GroupedCard
+import moe.hanimepp.ui.components.IosButton
+import moe.hanimepp.ui.components.IosButtonStyle
+import moe.hanimepp.ui.components.IosLargeTitle
+import moe.hanimepp.ui.components.IosSectionHeader
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

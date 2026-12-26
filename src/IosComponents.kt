@@ -1,4 +1,4 @@
-package com.matuncnn.app.ui.components
+package moe.hanimepp.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState

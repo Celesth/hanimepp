@@ -11,16 +11,46 @@ val appVersionCode =
         versionParts.getOrElse(1) { 0 } * 100 +
         versionParts.getOrElse(2) { 0 }
 
+val releaseKeystorePath = System.getenv("KEYSTORE_FILE")
+val releaseStorePassword = System.getenv("SIGNING_STORE_PASSWORD")
+val releaseKeyAlias = System.getenv("SIGNING_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+val hasReleaseSigning =
+    !releaseKeystorePath.isNullOrBlank() &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+
 android {
-    namespace = "com.matuncnn.hanimepp"
+    namespace = "moe.hanimepp"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.matuncnn.hanimepp"
+        applicationId = "moe.hanimepp"
         minSdk = 26
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
     }
 
     buildFeatures {
