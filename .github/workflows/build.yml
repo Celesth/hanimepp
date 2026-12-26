@@ -1,0 +1,154 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Build Linux binary
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake \
+            ninja-build \
+            g++-14 \
+            pkg-config \
+            libxml2-dev \
+            libjpeg-dev \
+            libpng-dev \
+            libsixel-dev \
+            libcurl4-openssl-dev \
+            nlohmann-json3-dev
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-14
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Smoke test
+        run: ./build/hanimepp --version
+
+      - name: Package
+        run: |
+          VERSION="$(cat VERSION)"
+          mkdir -p dist
+          cp build/hanimepp dist/hanimepp
+          tar -C dist -czf "dist/hanimepp-${VERSION}-linux-x86_64.tar.gz" hanimepp
+
+      - name: Upload Linux build
+        uses: actions/upload-artifact@v4
+        with:
+          name: hanimepp-linux-x86_64
+          path: dist/hanimepp-*.tar.gz
+          if-no-files-found: error
+
+  android:
+    name: Build Android APK
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Build debug APK
+        working-directory: android
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Package APK
+        run: |
+          VERSION="$(cat VERSION)"
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk \
+            "dist/hanimepp-${VERSION}-android-debug.apk"
+
+      - name: Upload Android build
+        uses: actions/upload-artifact@v4
+        with:
+          name: hanimepp-android-apk
+          path: dist/hanimepp-*-android-debug.apk
+          if-no-files-found: error
+
+  cleanup:
+    name: Purge old builds
+    needs: [linux, android]
+    if: >-
+      always() &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+
+    steps:
+      - name: Delete old workflow runs (keep newest 3)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          WORKFLOW_FILE: build.yml
+          KEEP: '3'
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          runs_raw="$(
+            gh api --paginate \
+              "repos/${REPO}/actions/workflows/${WORKFLOW_FILE}/runs?branch=main&per_page=100" \
+              --jq '.workflow_runs[] | [.id, .created_at, .status] | @tsv'
+          )"
+          mapfile -t runs < <(
+            printf '%s\n' "$runs_raw" | sed '/^$/d' | sort -k2,2r
+          )
+
+          kept=0
+          for row in "${runs[@]}"; do
+            IFS=$'\t' read -r id created status <<< "$row"
+            kept=$((kept + 1))
+            if (( kept <= KEEP )); then
+              continue
+            fi
+            if [[ "$id" == "$CURRENT_RUN_ID" || "$status" != "completed" ]]; then
+              continue
+            fi
+            echo "Deleting workflow run ${id} (${created})"
+            if ! gh run delete "$id" --repo "$REPO"; then
+              echo "::warning::Failed to delete workflow run ${id}"
+            fi
+          done

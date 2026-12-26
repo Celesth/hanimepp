@@ -31,3 +31,12 @@ Makefile
 *.swp
 *~
 .DS_Store
+
+# Android / Gradle
+.gradle/
+.kotlin/
+.cxx/
+local.properties
+android/local.properties
+*.apk
+*.aab

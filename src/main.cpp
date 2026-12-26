@@ -3,6 +3,7 @@
 #include "./modules/cache.hpp"
 #include "./modules/categories.hpp"
 #include "./modules/site.hpp"
+#include "./modules/version.hpp"
 #include "./ui/image.hpp"
 #include "./ui/tui.hpp"
 #include "./video/video.hpp"
@@ -27,6 +28,7 @@ void print_usage(const char* program) {
     std::println("  --thumbnail URL      Fetch and render a video's poster in the terminal");
     std::println("  --quality RES        Playback resolution: auto, 1080p, 720p, 480p, 420p, ...");
     std::println("  --plain              Print categorized links without the TUI");
+    std::println("  -V, --version        Show the version");
     std::println("  -h, --help           Show this help");
 }
 
@@ -240,6 +242,9 @@ int main(int argc, char** argv) {
                 return 2;
             }
             quality_height = parsed;
+        } else if (arg == "-V" || arg == "--version") {
+            std::println("hanimepp {}", hanimepp::kVersion);
+            return 0;
         } else if (arg == "-h" || arg == "--help") {
             print_usage(argv[0]);
             return 0;

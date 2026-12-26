@@ -2,6 +2,7 @@
 
 #include "../client/http_client.hpp"
 #include "../modules/cache.hpp"
+#include "../modules/version.hpp"
 #include "../parser/page_data.hpp"
 
 #include <algorithm>
@@ -451,7 +452,7 @@ std::expected<void, ScrapeError> play_video(
     int quality_height
 ) {
     const std::string referer = "--referrer=" + video.embed_url;
-    const std::string user_agent = "--user-agent=Mozilla/5.0 (compatible; hanimepp/0.1)";
+    const std::string user_agent = "--user-agent=" + std::string{kUserAgent};
 
     std::vector<std::string> args{
         "mpv",

@@ -1,6 +1,7 @@
 #include "http_client.hpp"
 
 #include "../modules/site.hpp"
+#include "../modules/version.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -61,7 +62,7 @@ std::expected<std::string, ScrapeError> fetch_impl(
     std::string_view referer
 ) {
     cpr::Header headers{
-        {"User-Agent", "Mozilla/5.0 (compatible; hanimepp/0.1)"},
+        {"User-Agent", std::string{kUserAgent}},
         {"Accept", std::string{accept}},
     };
     if (!referer.empty()) {

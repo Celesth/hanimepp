@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.25)
-project(hanimepp LANGUAGES CXX)
+
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" HANIMEPP_VERSION)
+string(STRIP "${HANIMEPP_VERSION}" HANIMEPP_VERSION)
+
+project(hanimepp VERSION ${HANIMEPP_VERSION} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -45,6 +49,7 @@ target_link_libraries(hanimepp PRIVATE
     nlohmann_json::nlohmann_json
     PkgConfig::SIXEL
 )
+target_compile_definitions(hanimepp PRIVATE HANIMEPP_VERSION="${HANIMEPP_VERSION}")
 
 if(MSVC)
     target_compile_options(hanimepp PRIVATE /W4)
