@@ -20,15 +20,31 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(cpr)
 
 find_package(LibXml2 REQUIRED)
+find_package(JPEG REQUIRED)
+find_package(PNG REQUIRED)
+find_package(nlohmann_json REQUIRED)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SIXEL REQUIRED IMPORTED_TARGET libsixel)
 
 add_executable(hanimepp
     src/main.cpp
     src/client/http_client.cpp
     src/parser/html_parser.cpp
+    src/parser/page_data.cpp
+    src/modules/cache.cpp
     src/modules/categories.cpp
+    src/ui/image.cpp
     src/ui/tui.cpp
+    src/video/video.cpp
 )
-target_link_libraries(hanimepp PRIVATE cpr::cpr LibXml2::LibXml2)
+target_link_libraries(hanimepp PRIVATE
+    cpr::cpr
+    LibXml2::LibXml2
+    JPEG::JPEG
+    PNG::PNG
+    nlohmann_json::nlohmann_json
+    PkgConfig::SIXEL
+)
 
 if(MSVC)
     target_compile_options(hanimepp PRIVATE /W4)

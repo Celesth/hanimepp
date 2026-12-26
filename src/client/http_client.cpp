@@ -17,7 +17,7 @@ std::mutex g_rate_mutex;
 std::chrono::steady_clock::time_point g_next_request{};
 
 // Reserve the next request slot so calls are spaced by at least
-// kMinRequestInterval even if fetch_html is called repeatedly.
+// kMinRequestInterval even if fetch_html/fetch_bytes are called repeatedly.
 void wait_for_request_slot() {
     std::unique_lock lock(g_rate_mutex);
     auto now = std::chrono::steady_clock::now();
@@ -55,18 +55,25 @@ bool is_retryable_status(long status) {
            (status >= 500 && status <= 599);
 }
 
-} // namespace
+std::expected<std::string, ScrapeError> fetch_impl(
+    std::string_view url,
+    std::string_view accept,
+    std::string_view referer
+) {
+    cpr::Header headers{
+        {"User-Agent", "Mozilla/5.0 (compatible; hanimepp/0.1)"},
+        {"Accept", std::string{accept}},
+    };
+    if (!referer.empty()) {
+        headers["Referer"] = std::string{referer};
+    }
 
-std::expected<std::string, ScrapeError> fetch_html(std::string_view url) {
     for (int attempt = 0; attempt < kMaxRequestAttempts; ++attempt) {
         wait_for_request_slot();
 
         cpr::Response res = cpr::Get(
             cpr::Url{std::string{url}},
-            cpr::Header{
-                {"User-Agent", "Mozilla/5.0 (compatible; hanimepp/0.1)"},
-                {"Accept", "text/html,application/xhtml+xml"},
-            },
+            headers,
             cpr::Timeout{kRequestTimeout},
             cpr::ConnectTimeout{kConnectTimeout}
         );
@@ -100,6 +107,34 @@ std::expected<std::string, ScrapeError> fetch_html(std::string_view url) {
     }
 
     return std::unexpected(ScrapeError::FetchFailed);
+}
+
+} // namespace
+
+std::expected<std::string, ScrapeError> fetch_html(std::string_view url) {
+    return fetch_impl(url, "text/html,application/xhtml+xml", {});
+}
+
+std::expected<std::string, ScrapeError> fetch_bytes(std::string_view url) {
+    return fetch_impl(url, "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8,*/*;q=0.5", {});
+}
+
+std::expected<std::string, ScrapeError> fetch_bytes(
+    std::string_view url,
+    std::string_view referer
+) {
+    return fetch_impl(url, "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8,*/*;q=0.5", referer);
+}
+
+std::expected<std::string, ScrapeError> fetch_text(
+    std::string_view url,
+    std::string_view referer
+) {
+    return fetch_impl(
+        url,
+        "application/vnd.apple.mpegurl,application/x-mpegURL,text/plain,*/*;q=0.8",
+        referer
+    );
 }
 
 } // namespace hanimepp
