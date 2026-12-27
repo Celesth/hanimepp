@@ -94,12 +94,12 @@ fun PosterImage(
 
     val context = LocalContext.current
     val request = remember(url) {
-        ImageRequest.Builder(context)
+        val builder = ImageRequest.Builder(context)
             .data(url)
-            .addHeader("User-Agent", NativeBridge.userAgent)
-            .addHeader("Referer", "https://hanime.moe/")
             .crossfade(true)
-            .build()
+        NativeBridge.requestHeaders(mapOf("Referer" to "https://hanime.moe/"))
+            .forEach { (name, value) -> builder.addHeader(name, value) }
+        builder.build()
     }
     AsyncImage(
         model = request,
@@ -133,6 +133,7 @@ fun ZoomCard(
     )
     Box(
         modifier = modifier
+            .scrollReveal()
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -213,11 +214,11 @@ fun LandscapeVideoCard(
 fun PortraitSeriesCard(
     card: MediaCard,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier.width(140.dp),
 ) {
     ZoomCard(
         onClick = onClick,
-        modifier = modifier.width(140.dp),
+        modifier = modifier,
     ) {
         Column(Modifier.fillMaxWidth()) {
             PosterImage(

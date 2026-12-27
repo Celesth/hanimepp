@@ -52,13 +52,39 @@ data class SeriesDetail(
     val views: String,
     val tags: List<String>,
     val episodes: List<Episode>,
+    val selectedEpisodeUrl: String = "",
 )
 
 data class PlaybackRequest(
     val series: SeriesDetail,
     val episode: Episode,
     val startPositionMs: Long = 0L,
+    val clipPositionMs: Long? = null,
 )
+
+data class FavoriteSeries(
+    val seriesUrl: String,
+    val title: String,
+    val posterUrl: String,
+    val addedAt: Long,
+)
+
+data class TimestampClip(
+    val id: String,
+    val seriesUrl: String,
+    val seriesTitle: String,
+    val posterUrl: String,
+    val episodeUrl: String,
+    val episodeTitle: String,
+    val episodeNumber: Int,
+    val positionMs: Long,
+    val endPositionMs: Long,
+    val durationMs: Long,
+    val createdAt: Long,
+) {
+    val lengthMs: Long
+        get() = (endPositionMs - positionMs).coerceAtLeast(0L)
+}
 
 data class WatchEntry(
     val episodeUrl: String,
@@ -125,6 +151,41 @@ fun WatchEntry.toPlaybackRequest(): PlaybackRequest {
         series = series,
         episode = episode,
         startPositionMs = positionMs.coerceAtLeast(0L),
+    )
+}
+
+fun FavoriteSeries.toMediaCard(): MediaCard = MediaCard(
+    url = seriesUrl,
+    title = title,
+    posterUrl = posterUrl,
+    isSeries = true,
+)
+
+fun TimestampClip.toPlaybackRequest(): PlaybackRequest {
+    val number = episodeNumber.coerceAtLeast(1)
+    val episode = Episode(
+        url = episodeUrl,
+        title = episodeTitle,
+        posterUrl = posterUrl,
+        number = number,
+    )
+    val series = SeriesDetail(
+        url = seriesUrl.ifBlank { episodeUrl },
+        title = seriesTitle.ifBlank { episodeTitle },
+        coverUrl = posterUrl,
+        synopsis = "",
+        year = "",
+        status = "",
+        brand = "",
+        views = "",
+        tags = emptyList(),
+        episodes = listOf(episode),
+    )
+    return PlaybackRequest(
+        series = series,
+        episode = episode,
+        startPositionMs = positionMs.coerceAtLeast(0L),
+        clipPositionMs = positionMs.coerceAtLeast(0L),
     )
 }
 

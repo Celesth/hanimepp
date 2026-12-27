@@ -115,7 +115,6 @@ dependencies {
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
-    implementation("dev.chrisbanes.haze:haze:1.6.10")
 
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("io.coil-kt:coil:2.7.0")
@@ -126,6 +125,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation("androidx.media3:media3-datasource:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
+    implementation("androidx.media3:media3-transformer:1.5.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

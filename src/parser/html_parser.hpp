@@ -47,6 +47,7 @@ struct SeriesInfo {
     std::string views;
     std::vector<std::string> tags;
     std::vector<SeriesEpisode> episodes;
+    std::string selected_episode_url;
 };
 
 std::expected<std::vector<std::string>, ScrapeError> extract_links(

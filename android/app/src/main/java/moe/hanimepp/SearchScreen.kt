@@ -12,13 +12,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,19 +48,34 @@ fun SearchScreen(onMediaClick: (MediaCard) -> Unit) {
     var state by remember { mutableStateOf<LoadState<List<MediaCard>>?>(null) }
     var lastQuery by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val motionBlur = rememberScrollMotionBlurState()
 
     val submit: () -> Unit = {
         val trimmed = query.trim()
         if (trimmed.isNotEmpty()) {
-            lastQuery = trimmed
-            state = LoadState.Loading
-            scope.launch {
-                state = try {
-                    LoadState.Success(NativeApi.search(trimmed))
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    LoadState.Error(error.message ?: "Search failed.")
+            val directUrl = directContentUrl(trimmed)
+            if (directUrl != null) {
+                // A pasted video/series URL opens the details tab instead of
+                // immediately starting playback.
+                onMediaClick(
+                    MediaCard(
+                        url = directUrl,
+                        title = "",
+                        posterUrl = "",
+                        isSeries = directUrl.contains("/series/"),
+                    )
+                )
+            } else {
+                lastQuery = trimmed
+                state = LoadState.Loading
+                scope.launch {
+                    state = try {
+                        LoadState.Success(NativeApi.search(trimmed))
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        LoadState.Error(error.message ?: "Search failed.")
+                    }
                 }
             }
         }
@@ -93,7 +109,7 @@ fun SearchScreen(onMediaClick: (MediaCard) -> Unit) {
                     modifier = Modifier.weight(1f),
                     singleLine = true,
                     shape = SquirclePillShape(),
-                    placeholder = { Text("Search titles…") },
+                    placeholder = { Text("Search titles or paste a URL…") },
                     colors = bitChordTextFieldColors(),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { submit() }),
@@ -111,7 +127,8 @@ fun SearchScreen(onMediaClick: (MediaCard) -> Unit) {
         Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .scrollMotionBlur(motionBlur),
         ) {
             when (val current = state) {
                 null -> Column(
@@ -119,7 +136,7 @@ fun SearchScreen(onMediaClick: (MediaCard) -> Unit) {
                         .fillMaxSize()
                         .padding(horizontal = 16.dp),
                 ) {
-                    LoadingCard("Search hanime.moe for a title or keyword.")
+                    LoadingCard("Search hanime.moe for a title, keyword or content URL.")
                 }
 
                 LoadState.Loading -> Column(
@@ -157,24 +174,30 @@ fun SearchScreen(onMediaClick: (MediaCard) -> Unit) {
                             )
                         }
                     } else {
-                        LazyColumn(
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 126.dp),
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
                                 start = 16.dp,
                                 end = 16.dp,
                                 bottom = floatingBottomBarClearance(),
                             ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            item {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
                                 IosSectionHeader(
                                     text = "Results for \"$lastQuery\" (${results.size})",
                                 )
                             }
                             items(results, key = { it.url }) { card ->
-                                HorizontalVideoRow(
-                                    card = card,
+                                PortraitSeriesCard(
+                                    card = card.copy(
+                                        posterUrl = card.posterUrl.ifBlank { card.thumbnailUrl },
+                                        isSeries = true,
+                                    ),
                                     onClick = { onMediaClick(card) },
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }
@@ -183,4 +206,19 @@ fun SearchScreen(onMediaClick: (MediaCard) -> Unit) {
             }
         }
     }
+}
+
+private fun directContentUrl(input: String): String? {
+    val text = input.trim()
+    val url = when {
+        text.startsWith("http://") || text.startsWith("https://") -> text
+        text.startsWith("/videos/") || text.startsWith("/series/") -> "https://hanime.moe$text"
+        text.startsWith("hanime.moe/") || text.startsWith("www.hanime.moe/") -> "https://$text"
+        else -> return null
+    }
+    val host = url.substringAfter("://").substringBefore('/').substringBefore(':').lowercase()
+    if (host != "hanime.moe" && host != "www.hanime.moe") {
+        return null
+    }
+    return if (url.contains("/videos/") || url.contains("/series/")) url else null
 }

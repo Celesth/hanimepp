@@ -72,10 +72,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
+import moe.hanimepp.scrollReveal
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -160,7 +157,9 @@ fun IosLargeTitle(
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .scrollReveal(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -194,6 +193,11 @@ fun IosSectionHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .scrollReveal(
+                initialOffsetDp = 8f,
+                initialAlpha = 0.25f,
+                initialScale = 1f,
+            )
             .padding(start = 4.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -219,6 +223,7 @@ fun GroupedCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .scrollReveal()
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant),
         content = content,
@@ -660,54 +665,24 @@ fun floatingBottomBarClearance(): Dp {
 }
 
 /**
- * Floating liquid-glass pill bottom navigation, the transport/tab shape
- * BitChord uses for its root navigation. The whole bottom dock — including
- * the phone's navigation-bar gesture area — blurs the app content behind it
- * with Haze, fading in softly above the pill so there is no hard cut line.
- * The pill itself adds the translucent wash, sheen, shadow and bright rim.
- * Android 12+ gets the true RenderEffect
- * blur where available; older devices fall back to a translucent scrim so
- * the bar stays readable.
+ * Floating pill bottom navigation with a translucent wash, sheen, shadow and
+ * bright rim. The deck deliberately does not blur the content behind it so
+ * the pages stay crisp.
  */
 @Composable
 fun FloatingPillBottomBar(
     items: List<PillNavItem>,
     currentRoute: String?,
     onSelect: (PillNavItem) -> Unit,
-    hazeState: HazeState,
     modifier: Modifier = Modifier,
 ) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val shape = remember { SquirclePillShape() }
     val selectedPill = Color.White.copy(alpha = if (dark) 0.16f else 0.55f)
     val pillFill = if (dark) {
-        Color(0xFF1C1C1E).copy(alpha = 0.50f)
+        Color(0xFF1C1C1E).copy(alpha = 0.84f)
     } else {
-        Color.White.copy(alpha = 0.54f)
-    }
-
-    val dockStyle = remember(dark) {
-        HazeStyle(
-            backgroundColor = if (dark) Color.Black else Color.White,
-            tints = listOf(
-                HazeTint(
-                    if (dark) Color(0xFF1C1C1E).copy(alpha = 0.30f)
-                    else Color.White.copy(alpha = 0.26f)
-                )
-            ),
-            blurRadius = 28.dp,
-            noiseFactor = 0.05f,
-            fallbackTint = HazeTint(
-                if (dark) Color(0xFF0D0D0F).copy(alpha = 0.90f)
-                else Color.White.copy(alpha = 0.90f)
-            ),
-        )
-    }
-    val dockMask = remember {
-        Brush.verticalGradient(
-            0f to Color.Transparent,
-            0.16f to Color.Black,
-        )
+        Color.White.copy(alpha = 0.86f)
     }
     val sheen = remember(dark) {
         Brush.verticalGradient(
@@ -745,11 +720,7 @@ fun FloatingPillBottomBar(
     }
 
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .hazeEffect(state = hazeState, style = dockStyle) {
-                mask = dockMask
-            }
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
@@ -799,6 +770,7 @@ fun FloatingPillBottomBar(
                         style = MaterialTheme.typography.labelSmall,
                         color = content,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

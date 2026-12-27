@@ -72,6 +72,9 @@ import moe.hanimepp.ui.components.PillSegmentedControl
 fun PlayerScreen(
     request: PlaybackRequest,
     initialQualityIndex: Int,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onAddClip: (Long, Long) -> Unit,
     onQualityChanged: (Int) -> Unit,
     onProgress: (Long, Long) -> Unit,
     onBack: () -> Unit,
@@ -174,6 +177,9 @@ fun PlayerScreen(
                 request = request,
                 stream = current.value,
                 initialQualityIndex = initialQualityIndex,
+                isFavorite = isFavorite,
+                onToggleFavorite = onToggleFavorite,
+                onAddClip = onAddClip,
                 onQualityChanged = onQualityChanged,
                 onProgress = onProgress,
                 onBack = onBack,
@@ -203,6 +209,9 @@ private fun PlayerContent(
     request: PlaybackRequest,
     stream: VideoStream,
     initialQualityIndex: Int,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onAddClip: (Long, Long) -> Unit,
     onQualityChanged: (Int) -> Unit,
     onProgress: (Long, Long) -> Unit,
     onBack: () -> Unit,
@@ -227,15 +236,18 @@ private fun PlayerContent(
     var controlsToken by remember { mutableIntStateOf(0) }
     var showMenu by remember { mutableStateOf(false) }
     var scrubPosition by remember { mutableStateOf<Float?>(null) }
+    var clipNotice by remember { mutableStateOf<String?>(null) }
     val currentOnProgress by rememberUpdatedState(onProgress)
     val tapSource = remember { MutableInteractionSource() }
 
     val exoPlayer = remember(stream) {
-        val requestHeaders: Map<String, String> = if (stream.embedUrl.isNotBlank()) {
-            mapOf("Referer" to stream.embedUrl)
-        } else {
-            emptyMap()
-        }
+        val requestHeaders: Map<String, String> = NativeBridge.requestHeaders(
+            if (stream.embedUrl.isNotBlank()) {
+                mapOf("Referer" to stream.embedUrl)
+            } else {
+                emptyMap()
+            }
+        )
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(NativeBridge.userAgent)
             .setConnectTimeoutMs(5_000)
@@ -329,6 +341,13 @@ private fun PlayerContent(
         }
     }
 
+    LaunchedEffect(clipNotice) {
+        if (clipNotice != null) {
+            delay(2_500L)
+            clipNotice = null
+        }
+    }
+
     val bumpControls: () -> Unit = {
         controlsVisible = true
         controlsToken++
@@ -413,14 +432,26 @@ private fun PlayerContent(
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(
-                            text = episodeTitle(request.episode, 0),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = episodeTitle(request.episode, 0),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            val clipMs = request.clipPositionMs
+                            if (clipMs != null) {
+                                Spacer(Modifier.width(8.dp))
+                                TimestampCapsule(
+                                    timestampMs = clipMs,
+                                    container = Color.White.copy(alpha = 0.16f),
+                                    content = Color.White,
+                                )
+                            }
+                        }
                         if (request.series.title.isNotBlank()) {
                             Text(
                                 text = request.series.title,
@@ -431,7 +462,25 @@ private fun PlayerContent(
                             )
                         }
                     }
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(8.dp))
+                    PlayerGlyphButton(
+                        contentDescription = if (isFavorite) {
+                            "Remove from Your library"
+                        } else {
+                            "Add to Your library"
+                        },
+                        onClick = {
+                            onToggleFavorite()
+                            bumpControls()
+                        },
+                    ) {
+                        BookmarkGlyph(
+                            filled = isFavorite,
+                            modifier = Modifier.size(20.dp),
+                            color = Color.White,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
                     PlayerIconButton(
                         icon = Icons.Filled.Settings,
                         contentDescription = "Playback settings",
@@ -568,6 +617,20 @@ private fun PlayerContent(
                                     showMenu = true
                                     bumpControls()
                                 },
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        PlayerActionChip(
+                            text = clipNotice ?: "Clip ${formatTime(positionMs)}",
+                            onClick = {
+                                onAddClip(positionMs, durationMs)
+                                clipNotice = "Saved clip at ${formatTime(positionMs)}"
+                                bumpControls()
+                            },
+                        ) {
+                            ClockGlyph(
+                                modifier = Modifier.size(13.dp),
+                                color = Color.White,
                             )
                         }
                         Spacer(Modifier.width(8.dp))
@@ -750,6 +813,61 @@ private fun PlayerIconButton(
             contentDescription = contentDescription,
             tint = Color.White,
             modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun PlayerGlyphButton(
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.14f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun PlayerActionChip(
+    text: String,
+    onClick: () -> Unit,
+    content: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White.copy(alpha = 0.15f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (content != null) {
+            content()
+            Spacer(Modifier.width(5.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

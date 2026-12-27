@@ -10,6 +10,9 @@ class HanimeppApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         NativeApi.initialize(this)
+        val preferences = getSharedPreferences("hanimepp_preferences", MODE_PRIVATE)
+        DebugLog.enabled = preferences.getBoolean("debug_logs", false)
+        NativeBridge.setCustomHeaders(CustomHeadersStore(this).loadMap())
     }
 
     override fun newImageLoader(): ImageLoader {

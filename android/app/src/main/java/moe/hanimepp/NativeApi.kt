@@ -25,6 +25,7 @@ object NativeApi {
     private const val CACHE_HOME_TTL_MS = 10 * 60 * 1000L
     private const val CACHE_SERIES_TTL_MS = 60 * 60 * 1000L
     private const val CACHE_SEARCH_TTL_MS = 10 * 60 * 1000L
+    private const val CACHE_STREAM_TTL_MS = 10 * 60 * 1000L
 
     private lateinit var appContext: Context
 
@@ -111,12 +112,15 @@ object NativeApi {
                 views = series.text("views"),
                 tags = tags,
                 episodes = episodes,
+                selectedEpisodeUrl = series.optString("selected_episode_url", ""),
             )
         }
 
-    suspend fun resolveStream(url: String): VideoStream = withContext(Dispatchers.IO) {
-        val raw = executeRaw { NativeBridge.resolveStreamJson(url) }
-        val json = parseResponse(raw)
+    suspend fun resolveStream(url: String, forceRefresh: Boolean = false): VideoStream =
+        withContext(Dispatchers.IO) {
+        val json = cachedJson("stream:$url", CACHE_STREAM_TTL_MS, forceRefresh) {
+            NativeBridge.resolveStreamJson(url)
+        }
         val stream = json.optJSONObject("stream")
             ?: throw ScrapeException("ParseFailed", describeError("ParseFailed"))
 
@@ -167,6 +171,35 @@ object NativeApi {
         )
     }
 
+    /** Removes cached API JSON and image files and clears Coil's memory cache. */
+    suspend fun clearCaches(context: Context): Long = withContext(Dispatchers.IO) {
+        var freed = 0L
+        for (name in listOf("hanimepp-api", "hanimepp-images")) {
+            val directory = File(context.cacheDir, name)
+            if (directory.exists()) {
+                directory.walkBottomUp().forEach { file ->
+                    if (file.isFile) {
+                        freed += file.length()
+                    }
+                    file.delete()
+                }
+            }
+        }
+        runCatching {
+            val loader = coil.Coil.imageLoader(context)
+            loader.memoryCache?.clear()
+            loader.diskCache?.clear()
+        }.onFailure { error ->
+            DebugLog.log("NativeApi", "Image cache clear issue: ${error.message}")
+        }
+        DebugLog.log("NativeApi", "Cleared cache ($freed bytes removed)")
+        freed
+    }
+
+    suspend fun refreshCookies(): Int = withContext(Dispatchers.IO) {
+        NativeBridge.refreshCookies()
+    }
+
     private fun parseCards(array: JSONArray?, fallbackSeries: Boolean): List<MediaCard> {
         if (array == null) {
             return emptyList()
@@ -206,12 +239,14 @@ object NativeApi {
         if (!forceRefresh) {
             readCache(key, ttlMs)?.let { cached ->
                 try {
+                    DebugLog.log("NativeApi", "cache hit $key")
                     return parseResponse(cached)
                 } catch (_: Exception) {
                     // Ignore corrupt/expired cache entries and refetch.
                 }
             }
         }
+        DebugLog.log("NativeApi", "fetching $key")
         val raw = executeRaw(call)
         val json = parseResponse(raw)
         writeCache(key, raw)

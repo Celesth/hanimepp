@@ -1,5 +1,6 @@
 package moe.hanimepp
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -7,7 +8,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -20,7 +23,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import moe.hanimepp.ui.components.IosButton
@@ -38,6 +44,7 @@ fun VideosScreen(
 ) {
     var state by remember { mutableStateOf<LoadState<HomeFeed>>(LoadState.Loading) }
     var reloadToken by remember { mutableIntStateOf(0) }
+    val motionBlur = rememberScrollMotionBlurState()
 
     LaunchedEffect(reloadToken) {
         state = LoadState.Loading
@@ -53,7 +60,8 @@ fun VideosScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .scrollMotionBlur(motionBlur),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -63,18 +71,34 @@ fun VideosScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
-            IosLargeTitle(
-                title = "Videos",
-                subtitle = "hanimepp ${BuildConfig.VERSION_NAME}",
-                trailing = {
-                    IosButton(
-                        text = "Refresh",
-                        onClick = { reloadToken++ },
-                        style = IosButtonStyle.Tonal,
-                        height = 38.dp,
-                    )
-                },
-            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Image(
+                    painter = painterResource(id = R.drawable.logo),
+                    contentDescription = "hanimepp",
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .scrollReveal(
+                            initialOffsetDp = 10f,
+                            initialAlpha = 0.2f,
+                            initialScale = 0.9f,
+                        )
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(16.dp)),
+                )
+                Spacer(Modifier.height(10.dp))
+                IosLargeTitle(
+                    title = "Home",
+                    subtitle = "hanimepp ${BuildConfig.VERSION_NAME}",
+                    trailing = {
+                        IosButton(
+                            text = "Refresh",
+                            onClick = { reloadToken++ },
+                            style = IosButtonStyle.Tonal,
+                            height = 38.dp,
+                        )
+                    },
+                )
+            }
         }
 
         if (history.isNotEmpty()) {

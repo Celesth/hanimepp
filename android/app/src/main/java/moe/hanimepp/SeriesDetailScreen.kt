@@ -53,12 +53,15 @@ import moe.hanimepp.ui.components.IosSectionHeader
 @Composable
 fun SeriesDetailScreen(
     seriesUrl: String,
+    isFavorite: (String) -> Boolean,
+    onToggleFavorite: (SeriesDetail) -> Unit,
     onBack: () -> Unit,
     onPlay: (SeriesDetail, Episode) -> Unit,
 ) {
     var state by remember(seriesUrl) { mutableStateOf<LoadState<SeriesDetail>>(LoadState.Loading) }
     var reloadToken by remember(seriesUrl) { mutableIntStateOf(0) }
-    var selectedIndex by remember(seriesUrl) { mutableIntStateOf(0) }
+    var selectedIndex by remember(seriesUrl) { mutableIntStateOf(-1) }
+    val motionBlur = rememberScrollMotionBlurState()
 
     LaunchedEffect(seriesUrl, reloadToken) {
         state = LoadState.Loading
@@ -92,7 +95,7 @@ fun SeriesDetailScreen(
             )
             Spacer(Modifier.weight(1f))
             Text(
-                text = "Series",
+                text = "Details",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -126,10 +129,13 @@ fun SeriesDetailScreen(
 
             is LoadState.Success -> {
                 val series = current.value
+                val initialIndex = series.episodes.indexOfFirst { episode ->
+                    episode.url.trimEnd('/') == series.selectedEpisodeUrl.trimEnd('/')
+                }.let { if (it >= 0) it else 0 }
                 val effectiveIndex = if (series.episodes.isEmpty()) {
                     0
                 } else {
-                    selectedIndex.coerceIn(0, series.episodes.lastIndex)
+                    if (selectedIndex in series.episodes.indices) selectedIndex else initialIndex
                 }
                 val selectedEpisode = series.episodes.getOrNull(effectiveIndex)
 
@@ -141,12 +147,17 @@ fun SeriesDetailScreen(
                     LazyColumn(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                            .scrollMotionBlur(motionBlur),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         item {
-                            SeriesHeader(series)
+                            SeriesHeader(
+                                series = series,
+                                isFavorite = isFavorite(series.url),
+                                onToggleFavorite = { onToggleFavorite(series) },
+                            )
                         }
                         if (series.synopsis.isNotBlank()) {
                             item {
@@ -213,9 +224,15 @@ fun SeriesDetailScreen(
 }
 
 @Composable
-private fun SeriesHeader(series: SeriesDetail) {
+private fun SeriesHeader(
+    series: SeriesDetail,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .scrollReveal(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         PosterImage(
@@ -265,6 +282,14 @@ private fun SeriesHeader(series: SeriesDetail) {
                 }
             }
         }
+        Spacer(Modifier.height(14.dp))
+        IosButton(
+            text = if (isFavorite) "In Your library" else "Add to Your library",
+            onClick = onToggleFavorite,
+            icon = if (isFavorite) Icons.Filled.Check else null,
+            style = if (isFavorite) IosButtonStyle.Tonal else IosButtonStyle.Primary,
+            height = 42.dp,
+        )
     }
 }
 

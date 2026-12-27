@@ -4,6 +4,9 @@ import android.os.SystemClock
 import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.CookieHandler
+import java.net.CookieManager
+import java.net.CookiePolicy
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -30,9 +33,54 @@ object NativeBridge {
 
     private val requestLock = Any()
     private var nextRequestSlotMs = 0L
+    private val cookieManager = CookieManager(null, CookiePolicy.ACCEPT_ALL)
+
+    @Volatile
+    private var customHeaders: Map<String, String> = emptyMap()
 
     init {
+        CookieHandler.setDefault(cookieManager)
         System.loadLibrary("hanimepp_native")
+    }
+
+    fun setCustomHeaders(headers: Map<String, String>) {
+        customHeaders = headers.toMap()
+        DebugLog.log(TAG, "Installed ${this.customHeaders.size} custom header(s)")
+    }
+
+    /** Merge our defaults with per-request headers and the user's custom headers. */
+    fun requestHeaders(extra: Map<String, String> = emptyMap()): Map<String, String> {
+        val merged = linkedMapOf<String, String>()
+        merged["User-Agent"] = userAgent
+        for ((name, value) in extra) {
+            if (name.isNotBlank() && value.isNotBlank()) {
+                merged[name] = value
+            }
+        }
+        for ((name, value) in customHeaders) {
+            if (name.isNotBlank() && value.isNotBlank() &&
+                !name.equals("Accept-Encoding", ignoreCase = true)
+            ) {
+                merged[name] = value
+            }
+        }
+        return merged
+    }
+
+    /** Fetches the site root to exchange a fresh set of cookies. */
+    fun refreshCookies(): Int = synchronized(requestLock) {
+        val body = httpGetLocked(
+            "https://hanime.moe/",
+            "text/html,application/xhtml+xml",
+            "",
+        )
+        if (body == null) {
+            throw IOException("Could not fetch fresh cookies from hanime.moe.")
+        }
+        val cookieHeader = cookieManager.getCookie("https://hanime.moe/").orEmpty()
+        val count = cookieHeader.split(';').count { it.isNotBlank() }
+        DebugLog.log(TAG, "Refreshed cookies: $count stored for hanime.moe")
+        count
     }
 
     external fun getHomeJson(): ByteArray
@@ -72,6 +120,16 @@ object NativeBridge {
                 if (referer.isNotEmpty()) {
                     connection.setRequestProperty("Referer", referer)
                 }
+                for ((name, value) in customHeaders) {
+                    if (!name.equals("Accept-Encoding", ignoreCase = true)) {
+                        try {
+                            connection.setRequestProperty(name, value)
+                        } catch (error: Exception) {
+                            Log.w(TAG, "Ignoring invalid custom header $name", error)
+                        }
+                    }
+                }
+                DebugLog.log(TAG, "GET $url (accept=$accept)")
 
                 val code = connection.responseCode
                 if (code in 200..299) {
@@ -105,6 +163,7 @@ object NativeBridge {
                 val retryable = code == 408 || code == 425 || code == 429 || code in 500..599
                 if (retryable && attempt < MAX_ATTEMPTS) {
                     val delay = retryDelayMs(connection.getHeaderField("Retry-After"), attempt)
+                    DebugLog.log(TAG, "HTTP $code for $url; retrying in ${delay}ms")
                     Log.d(TAG, "HTTP $code for $url; retrying in ${delay}ms")
                     if (!sleepQuietly(delay)) {
                         return null
@@ -113,11 +172,13 @@ object NativeBridge {
                     continue
                 }
 
+                DebugLog.log(TAG, "HTTP $code for $url")
                 Log.w(TAG, "HTTP $code for $url")
                 return null
             } catch (error: IOException) {
                 if (attempt < MAX_ATTEMPTS) {
                     val delay = retryDelayMs(null, attempt)
+                    DebugLog.log(TAG, "Fetch failed for $url; retrying in ${delay}ms ($error)")
                     Log.d(TAG, "Fetch failed for $url; retrying in ${delay}ms", error)
                     if (!sleepQuietly(delay)) {
                         return null
@@ -125,6 +186,7 @@ object NativeBridge {
                     attempt++
                     continue
                 }
+                DebugLog.log(TAG, "Fetch failed for $url: $error")
                 Log.w(TAG, "Fetch failed for $url", error)
                 return null
             } finally {

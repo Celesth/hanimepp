@@ -89,6 +89,7 @@ nlohmann::json series_json(const hanimepp::SeriesInfo& info) {
         {"views", info.views},
         {"tags", std::move(tags)},
         {"episodes", std::move(episodes)},
+        {"selected_episode_url", info.selected_episode_url},
     };
 }
 
