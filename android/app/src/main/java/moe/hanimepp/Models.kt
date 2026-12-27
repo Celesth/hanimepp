@@ -1,9 +1,37 @@
 package moe.hanimepp
 
-data class SeriesCard(
+data class MediaCard(
     val url: String,
     val title: String,
     val posterUrl: String,
+    val thumbnailUrl: String = "",
+    val brand: String = "",
+    val views: String = "",
+    val year: String = "",
+    val episodes: Int = 0,
+    val duration: Int = 0,
+    val isSeries: Boolean = false,
+) {
+    val landscapeImageUrl: String
+        get() = thumbnailUrl.ifBlank { posterUrl }
+
+    val metaLine: String
+        get() = buildList {
+            if (brand.isNotBlank()) add(brand)
+            if (year.isNotBlank()) add(year)
+            if (views.isNotBlank()) add("$views views")
+            if (isSeries && episodes > 0) add("$episodes eps")
+        }.joinToString(" · ")
+}
+
+data class HomeSection(
+    val id: String,
+    val title: String,
+    val items: List<MediaCard>,
+)
+
+data class HomeFeed(
+    val sections: List<HomeSection>,
 )
 
 data class Episode(
@@ -25,6 +53,80 @@ data class SeriesDetail(
     val tags: List<String>,
     val episodes: List<Episode>,
 )
+
+data class PlaybackRequest(
+    val series: SeriesDetail,
+    val episode: Episode,
+    val startPositionMs: Long = 0L,
+)
+
+data class WatchEntry(
+    val episodeUrl: String,
+    val episodeTitle: String,
+    val episodeNumber: Int,
+    val seriesUrl: String,
+    val seriesTitle: String,
+    val posterUrl: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAt: Long,
+) {
+    val progress: Float
+        get() = if (durationMs > 0L) {
+            (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+}
+
+fun MediaCard.toPlaybackRequest(): PlaybackRequest {
+    val episode = Episode(
+        url = url,
+        title = title,
+        posterUrl = landscapeImageUrl,
+        number = 1,
+    )
+    val series = SeriesDetail(
+        url = url,
+        title = title,
+        coverUrl = posterUrl,
+        synopsis = "",
+        year = year,
+        status = "",
+        brand = brand,
+        views = views,
+        tags = emptyList(),
+        episodes = listOf(episode),
+    )
+    return PlaybackRequest(series = series, episode = episode)
+}
+
+fun WatchEntry.toPlaybackRequest(): PlaybackRequest {
+    val number = if (episodeNumber > 0) episodeNumber else 1
+    val episode = Episode(
+        url = episodeUrl,
+        title = episodeTitle,
+        posterUrl = posterUrl,
+        number = number,
+    )
+    val series = SeriesDetail(
+        url = seriesUrl.ifBlank { episodeUrl },
+        title = seriesTitle.ifBlank { episodeTitle },
+        coverUrl = posterUrl,
+        synopsis = "",
+        year = "",
+        status = "",
+        brand = "",
+        views = "",
+        tags = emptyList(),
+        episodes = listOf(episode),
+    )
+    return PlaybackRequest(
+        series = series,
+        episode = episode,
+        startPositionMs = positionMs.coerceAtLeast(0L),
+    )
+}
 
 data class SubtitleTrack(
     val language: String,

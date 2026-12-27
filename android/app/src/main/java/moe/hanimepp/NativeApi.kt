@@ -1,10 +1,14 @@
 package moe.hanimepp
 
+import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+import java.util.Locale
 
 class ScrapeException(
     val code: String,
@@ -12,69 +16,107 @@ class ScrapeException(
     cause: Throwable? = null,
 ) : Exception(message, cause)
 
-/** Kotlin-friendly wrapper around the native JNI bridge. */
+/**
+ * Kotlin-friendly wrapper around the JNI bridge. Successful JSON responses
+ * (home sections, series metadata and search results) are cached on disk so
+ * titles and cards don't trigger new requests every time a screen opens.
+ */
 object NativeApi {
-    suspend fun fetchNewReleases(): List<SeriesCard> = withContext(Dispatchers.IO) {
-        val json = execute { NativeBridge.getHomeJson() }
-        val items = json.optJSONArray("items") ?: JSONArray()
-        buildList {
-            for (index in 0 until items.length()) {
-                val item = items.optJSONObject(index) ?: continue
-                add(
-                    SeriesCard(
+    private const val CACHE_HOME_TTL_MS = 10 * 60 * 1000L
+    private const val CACHE_SERIES_TTL_MS = 60 * 60 * 1000L
+    private const val CACHE_SEARCH_TTL_MS = 10 * 60 * 1000L
+
+    private lateinit var appContext: Context
+
+    fun initialize(context: Context) {
+        appContext = context.applicationContext
+    }
+
+    suspend fun fetchHome(forceRefresh: Boolean = false): HomeFeed = withContext(Dispatchers.IO) {
+        val json = cachedJson("home", CACHE_HOME_TTL_MS, forceRefresh) {
+            NativeBridge.getHomeJson()
+        }
+        val sections = mutableListOf<HomeSection>()
+        val sectionsJson = json.optJSONArray("sections") ?: JSONArray()
+        for (index in 0 until sectionsJson.length()) {
+            val section = sectionsJson.optJSONObject(index) ?: continue
+            val id = section.text("id")
+            val title = section.text("title")
+            val isSeries = section.flag("is_series")
+            val items = parseCards(section.optJSONArray("items"), isSeries)
+            if (items.isNotEmpty()) {
+                sections.add(HomeSection(id = id, title = title, items = items))
+            }
+        }
+        if (sections.isEmpty()) {
+            val fallback = parseCards(json.optJSONArray("items"), true)
+            if (fallback.isNotEmpty()) {
+                sections.add(HomeSection("releases", "New Releases", fallback))
+            }
+        }
+        HomeFeed(sections)
+    }
+
+    suspend fun search(query: String, forceRefresh: Boolean = false): List<MediaCard> =
+        withContext(Dispatchers.IO) {
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) {
+                return@withContext emptyList()
+            }
+            val json = cachedJson("search:$trimmed", CACHE_SEARCH_TTL_MS, forceRefresh) {
+                NativeBridge.getSearchJson(trimmed)
+            }
+            parseCards(json.optJSONArray("items"), false)
+        }
+
+    suspend fun fetchSeries(url: String, forceRefresh: Boolean = false): SeriesDetail =
+        withContext(Dispatchers.IO) {
+            val json = cachedJson("series:$url", CACHE_SERIES_TTL_MS, forceRefresh) {
+                NativeBridge.getSeriesJson(url)
+            }
+            val series = json.optJSONObject("series")
+                ?: throw ScrapeException("ParseFailed", describeError("ParseFailed"))
+
+            val tags = mutableListOf<String>()
+            val tagsJson = series.optJSONArray("tags") ?: JSONArray()
+            for (index in 0 until tagsJson.length()) {
+                val tag = tagsJson.optString(index, "")
+                if (tag.isNotBlank()) {
+                    tags.add(tag)
+                }
+            }
+
+            val episodes = mutableListOf<Episode>()
+            val episodesJson = series.optJSONArray("episodes") ?: JSONArray()
+            for (index in 0 until episodesJson.length()) {
+                val item = episodesJson.optJSONObject(index) ?: continue
+                episodes.add(
+                    Episode(
                         url = item.text("url"),
                         title = item.text("title"),
                         posterUrl = item.text("poster_url"),
+                        number = item.integer("number"),
                     )
                 )
             }
-        }
-    }
 
-    suspend fun fetchSeries(url: String): SeriesDetail = withContext(Dispatchers.IO) {
-        val json = execute { NativeBridge.getSeriesJson(url) }
-        val series = json.optJSONObject("series")
-            ?: throw ScrapeException("ParseFailed", describeError("ParseFailed"))
-
-        val tags = mutableListOf<String>()
-        val tagsJson = series.optJSONArray("tags") ?: JSONArray()
-        for (index in 0 until tagsJson.length()) {
-            val tag = tagsJson.optString(index, "")
-            if (tag.isNotBlank()) {
-                tags.add(tag)
-            }
-        }
-
-        val episodes = mutableListOf<Episode>()
-        val episodesJson = series.optJSONArray("episodes") ?: JSONArray()
-        for (index in 0 until episodesJson.length()) {
-            val item = episodesJson.optJSONObject(index) ?: continue
-            episodes.add(
-                Episode(
-                    url = item.text("url"),
-                    title = item.text("title"),
-                    posterUrl = item.text("poster_url"),
-                    number = item.integer("number"),
-                )
+            SeriesDetail(
+                url = series.text("url"),
+                title = series.text("title"),
+                coverUrl = series.text("cover_url"),
+                synopsis = series.text("synopsis"),
+                year = series.text("year"),
+                status = series.text("status"),
+                brand = series.text("brand"),
+                views = series.text("views"),
+                tags = tags,
+                episodes = episodes,
             )
         }
 
-        SeriesDetail(
-            url = series.text("url"),
-            title = series.text("title"),
-            coverUrl = series.text("cover_url"),
-            synopsis = series.text("synopsis"),
-            year = series.text("year"),
-            status = series.text("status"),
-            brand = series.text("brand"),
-            views = series.text("views"),
-            tags = tags,
-            episodes = episodes,
-        )
-    }
-
     suspend fun resolveStream(url: String): VideoStream = withContext(Dispatchers.IO) {
-        val json = execute { NativeBridge.resolveStreamJson(url) }
+        val raw = executeRaw { NativeBridge.resolveStreamJson(url) }
+        val json = parseResponse(raw)
         val stream = json.optJSONObject("stream")
             ?: throw ScrapeException("ParseFailed", describeError("ParseFailed"))
 
@@ -125,7 +167,58 @@ object NativeApi {
         )
     }
 
-    private fun execute(call: () -> ByteArray): JSONObject {
+    private fun parseCards(array: JSONArray?, fallbackSeries: Boolean): List<MediaCard> {
+        if (array == null) {
+            return emptyList()
+        }
+        val cards = mutableListOf<MediaCard>()
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val url = item.text("url")
+            val title = item.text("title")
+            if (url.isBlank() || title.isBlank()) {
+                continue
+            }
+            cards.add(
+                MediaCard(
+                    url = url,
+                    title = title,
+                    posterUrl = item.text("poster_url"),
+                    thumbnailUrl = item.text("thumbnail_url"),
+                    brand = item.text("brand"),
+                    views = item.text("views"),
+                    year = item.text("year"),
+                    episodes = item.integer("episodes"),
+                    duration = item.integer("duration"),
+                    isSeries = fallbackSeries || item.flag("is_series"),
+                )
+            )
+        }
+        return cards
+    }
+
+    private fun cachedJson(
+        key: String,
+        ttlMs: Long,
+        forceRefresh: Boolean,
+        call: () -> ByteArray,
+    ): JSONObject {
+        if (!forceRefresh) {
+            readCache(key, ttlMs)?.let { cached ->
+                try {
+                    return parseResponse(cached)
+                } catch (_: Exception) {
+                    // Ignore corrupt/expired cache entries and refetch.
+                }
+            }
+        }
+        val raw = executeRaw(call)
+        val json = parseResponse(raw)
+        writeCache(key, raw)
+        return json
+    }
+
+    private fun executeRaw(call: () -> ByteArray): String {
         val bytes = try {
             call()
         } catch (error: CancellationException) {
@@ -137,18 +230,73 @@ object NativeApi {
                 cause = error,
             )
         }
+        return String(bytes, Charsets.UTF_8)
+    }
 
+    private fun parseResponse(raw: String): JSONObject {
         val json = try {
-            JSONObject(String(bytes, Charsets.UTF_8))
+            JSONObject(raw)
         } catch (error: Exception) {
             throw ScrapeException("ParseFailed", "The native backend returned invalid data.", error)
         }
-
         if (!json.optBoolean("ok", false)) {
             val code = json.optString("error", "Unknown")
             throw ScrapeException(code, describeError(code))
         }
         return json
+    }
+
+    private fun cacheDirectory(): File = File(appContext.cacheDir, "hanimepp-api")
+
+    private fun cacheFile(key: String): File {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(key.toByteArray(Charsets.UTF_8))
+        val name = digest.joinToString("") { byte ->
+            String.format(Locale.US, "%02x", byte)
+        }
+        return File(cacheDirectory(), "$name.json")
+    }
+
+    private fun readCache(key: String, ttlMs: Long): String? {
+        if (!::appContext.isInitialized) {
+            return null
+        }
+        return try {
+            val file = cacheFile(key)
+            if (!file.isFile) {
+                return null
+            }
+            val age = System.currentTimeMillis() - file.lastModified()
+            if (age < 0L || age > ttlMs) {
+                return null
+            }
+            file.readText(Charsets.UTF_8).takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun writeCache(key: String, raw: String) {
+        if (!::appContext.isInitialized) {
+            return
+        }
+        try {
+            val directory = cacheDirectory()
+            if (!directory.exists()) {
+                directory.mkdirs()
+            }
+            val target = cacheFile(key)
+            val temp = File(directory, "${target.name}.tmp")
+            temp.writeText(raw, Charsets.UTF_8)
+            if (!temp.renameTo(target)) {
+                target.delete()
+                if (!temp.renameTo(target)) {
+                    temp.delete()
+                }
+            }
+        } catch (_: Exception) {
+            // Caching is best-effort; network results are still returned.
+        }
     }
 
     private fun describeError(code: String): String = when (code) {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -62,7 +63,7 @@ fun SeriesDetailScreen(
     LaunchedEffect(seriesUrl, reloadToken) {
         state = LoadState.Loading
         state = try {
-            LoadState.Success(NativeApi.fetchSeries(seriesUrl))
+            LoadState.Success(NativeApi.fetchSeries(seriesUrl, forceRefresh = reloadToken > 0))
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
@@ -182,6 +183,7 @@ fun SeriesDetailScreen(
                                     episode = episode,
                                     index = index,
                                     selected = index == effectiveIndex,
+                                    posterFallback = series.coverUrl,
                                     onClick = { selectedIndex = index },
                                 )
                             }
@@ -271,63 +273,62 @@ private fun EpisodeRow(
     episode: Episode,
     index: Int,
     selected: Boolean,
+    posterFallback: String,
     onClick: () -> Unit,
 ) {
-    GroupedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
+    ZoomCard(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        pressedScale = 0.965f,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (selected) {
+        GroupedCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PosterImage(
+                    url = episode.posterUrl.ifBlank { posterFallback },
+                    contentDescription = episodeTitle(episode, index),
+                    modifier = Modifier
+                        .width(118.dp)
+                        .aspectRatio(16f / 9f)
+                        .clip(PosterShape)
+                        .background(Color(0xFF242426)),
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Episode ${episodeNumber(episode, index)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = episodeTitle(episode, index),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (selected) "Selected" else "Tap to select",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) {
                             MaterialTheme.colorScheme.onBackground
                         } else {
-                            Color(0xFF2C2C2E)
-                        }
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = episodeNumber(episode, index).toString(),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.background
-                    } else {
-                        MaterialTheme.colorScheme.onBackground
-                    },
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = episodeTitle(episode, index),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = if (selected) "Selected" else "Tap to select",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (selected) {
-                Spacer(Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.Filled.Check,
-                    contentDescription = "Selected",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                )
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+                if (selected) {
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = "Selected",
+                        tint = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
             }
         }
     }

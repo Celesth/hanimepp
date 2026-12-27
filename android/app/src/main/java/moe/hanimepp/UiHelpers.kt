@@ -1,11 +1,19 @@
 package moe.hanimepp
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -16,16 +24,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -54,6 +67,9 @@ val qualityOptions = listOf(
     QualityOption("480p", 480),
     QualityOption("420p", 420),
 )
+
+val PosterShape = RoundedCornerShape(12.dp)
+val CardShape = RoundedCornerShape(16.dp)
 
 @Composable
 fun PosterImage(
@@ -91,6 +107,286 @@ fun PosterImage(
         contentScale = contentScale,
         modifier = modifier,
     )
+}
+
+/**
+ * Adds a tactile spring zoom when pressed. Combined with the screen-level
+ * AnimatedContent zoom this makes opening a card feel like it expands into the
+ * next screen.
+ */
+@Composable
+fun ZoomCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    pressedScale: Float = 0.93f,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.62f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "cardZoom",
+    )
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+        content = content,
+    )
+}
+
+@Composable
+fun LandscapeVideoCard(
+    card: MediaCard,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ZoomCard(
+        onClick = onClick,
+        modifier = modifier.width(246.dp),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .clip(CardShape)
+                    .background(Color(0xFF1C1C1E)),
+            ) {
+                PosterImage(
+                    url = card.landscapeImageUrl,
+                    contentDescription = card.title,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (card.duration > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(8.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.Black.copy(alpha = 0.72f))
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = formatDuration(card.duration),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = card.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (card.metaLine.isNotBlank()) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = card.metaLine,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun PortraitSeriesCard(
+    card: MediaCard,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ZoomCard(
+        onClick = onClick,
+        modifier = modifier.width(140.dp),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            PosterImage(
+                url = card.posterUrl,
+                contentDescription = card.title,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2f / 3f)
+                    .clip(CardShape)
+                    .background(Color(0xFF1C1C1E)),
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = card.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (card.metaLine.isNotBlank()) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = card.metaLine,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ContinueWatchingCard(
+    entry: WatchEntry,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ZoomCard(
+        onClick = onClick,
+        modifier = modifier.width(268.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(CardShape)
+                .background(Color(0xFF1C1C1E)),
+        ) {
+            PosterImage(
+                url = entry.posterUrl,
+                contentDescription = entry.episodeTitle,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.35f),
+                                Color.Black.copy(alpha = 0.90f),
+                            )
+                        )
+                    ),
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(12.dp),
+            ) {
+                Text(
+                    text = entry.episodeTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (entry.seriesTitle.isNotBlank() && entry.seriesTitle != entry.episodeTitle) {
+                    Text(
+                        text = entry.seriesTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { entry.progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.28f),
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "${formatTime(entry.positionMs)} / ${formatTime(entry.durationMs)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.76f),
+                )
+            }
+        }
+    }
+}
+
+/** Horizontal video card row (thumbnail on the left, text on the right). */
+@Composable
+fun HorizontalVideoRow(
+    card: MediaCard,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ZoomCard(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        GroupedCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PosterImage(
+                    url = card.landscapeImageUrl,
+                    contentDescription = card.title,
+                    modifier = Modifier
+                        .width(132.dp)
+                        .aspectRatio(16f / 9f)
+                        .clip(PosterShape)
+                        .background(Color(0xFF242426)),
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = card.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (card.metaLine.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = card.metaLine,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (card.duration > 0) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = formatDuration(card.duration),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -209,4 +505,16 @@ fun humanStatus(status: String): String =
         if (character.isLowerCase()) character.titlecase(Locale.getDefault()) else character.toString()
     }
 
-val PosterShape = RoundedCornerShape(12.dp)
+fun formatTime(ms: Long): String {
+    val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
+    val hours = totalSeconds / 3600L
+    val minutes = (totalSeconds % 3600L) / 60L
+    val seconds = totalSeconds % 60L
+    return if (hours > 0L) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(Locale.US, "%d:%02d", minutes, seconds)
+    }
+}
+
+fun formatDuration(seconds: Int): String = formatTime(seconds.toLong() * 1000L)

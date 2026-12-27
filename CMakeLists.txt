@@ -39,6 +39,7 @@ add_executable(hanimepp
     src/parser/series_parser.cpp
     src/modules/cache.cpp
     src/modules/categories.cpp
+    src/modules/feed.cpp
     src/ui/image.cpp
     src/ui/tui.cpp
     src/video/video.cpp

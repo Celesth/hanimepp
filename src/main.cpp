@@ -1,7 +1,9 @@
 #include "./parser/html_parser.hpp"
 #include "./client/http_client.hpp"
+#include "./core/url.hpp"
 #include "./modules/cache.hpp"
 #include "./modules/categories.hpp"
+#include "./modules/feed.hpp"
 #include "./modules/site.hpp"
 #include "./modules/version.hpp"
 #include "./ui/image.hpp"
@@ -27,6 +29,7 @@ void print_usage(const char* program) {
     std::println("  --play URL           Resolve a video page and play its stream in mpv");
     std::println("  --thumbnail URL      Fetch and render a video's poster in the terminal");
     std::println("  --quality RES        Playback resolution: auto, 1080p, 720p, 480p, 420p, ...");
+    std::println("  --search QUERY       Fetch and show search results for a query");
     std::println("  --plain              Print categorized links without the TUI");
     std::println("  -V, --version        Show the version");
     std::println("  -h, --help           Show this help");
@@ -98,12 +101,18 @@ void print_plain(
         total += category.urls.size();
     }
 
+    auto is_content_url = [](std::string_view link) {
+        return link.find("/videos/") != std::string_view::npos ||
+               link.find("/series/") != std::string_view::npos;
+    };
+
     std::println("Found {} unique links on {}:", total, url);
     for (const auto& category : categories) {
-        const bool videos = category.name == "Videos";
         std::println("\n[{}] ({})", category.name, category.urls.size());
         for (const auto& href : category.urls) {
-            if (videos) {
+            const bool has_title = video_cards.contains(href) &&
+                                   !video_cards.at(href).title.empty();
+            if (has_title || is_content_url(href)) {
                 std::println("  {}", plain_title(href, video_cards));
             } else {
                 std::println("  {}", href);
@@ -113,7 +122,7 @@ void print_plain(
 }
 
 int thumbnail_mode(std::string_view url) {
-    auto page_html = hanimepp::fetch_html(url);
+    auto page_html = hanimepp::load_or_fetch_html(url, std::chrono::minutes(60));
     if (!page_html) {
         std::println(stderr, "Page fetch failed (error {})", scrape_error_name(page_html.error()));
         return 1;
@@ -212,8 +221,10 @@ int main(int argc, char** argv) {
     bool force_plain = false;
     bool force_play = false;
     bool force_thumbnail = false;
+    std::string search_query;
+    bool has_search = false;
     int quality_height = 0;
-    std::string_view url = hanimepp::kBaseUrl;
+    std::string url{hanimepp::kBaseUrl};
 
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
@@ -223,6 +234,16 @@ int main(int argc, char** argv) {
             force_play = true;
         } else if (arg == "--thumbnail") {
             force_thumbnail = true;
+        } else if (arg == "--search") {
+            if (i + 1 >= argc) {
+                std::println(stderr, "Missing query for --search");
+                return 2;
+            }
+            search_query = argv[++i];
+            has_search = true;
+        } else if (arg.starts_with("--search=")) {
+            search_query = std::string{arg.substr(std::string_view{"--search="}.size())};
+            has_search = true;
         } else if (arg == "--quality" || arg == "--resolution") {
             if (i + 1 >= argc) {
                 std::println(stderr, "Missing value for {}", arg);
@@ -257,6 +278,15 @@ int main(int argc, char** argv) {
         }
     }
 
+    if (has_search) {
+        const auto first = search_query.find_first_not_of(" \t");
+        if (first == std::string::npos) {
+            std::println(stderr, "Missing query for --search");
+            return 2;
+        }
+        url = hanimepp::search_url(search_query);
+    }
+
     if (force_play) {
         return play_mode(url, quality_height);
     }
@@ -264,59 +294,25 @@ int main(int argc, char** argv) {
         return thumbnail_mode(url);
     }
 
-    auto html = hanimepp::fetch_html(url);
-    if (!html) {
-        std::println(stderr, "Fetch failed (error {})", scrape_error_name(html.error()));
+    auto page = hanimepp::load_feed_page(url);
+    if (!page) {
+        std::println(stderr, "Fetch/parse failed (error {})", scrape_error_name(page.error()));
         return 1;
-    }
-
-    auto links = hanimepp::extract_links(*html, url);
-    if (!links) {
-        std::println(stderr, "Parse failed (error {})", scrape_error_name(links.error()));
-        return 1;
-    }
-
-    auto cards = hanimepp::extract_video_cards(*html, url);
-    if (!cards) {
-        std::println(stderr, "Parse failed (error {})", scrape_error_name(cards.error()));
-        return 1;
-    }
-    auto release_cards = hanimepp::extract_new_release_cards(*html, url);
-    if (!release_cards) {
-        std::println(stderr, "Parse failed (error {})", scrape_error_name(release_cards.error()));
-        return 1;
-    }
-
-    std::unordered_map<std::string, hanimepp::VideoCard> video_cards;
-    video_cards.reserve(cards->size() + release_cards->size());
-    for (auto& card : *cards) {
-        const std::string key = card.url;
-        video_cards.emplace(key, std::move(card));
-    }
-
-    auto categories = hanimepp::categorize_links(*links);
-    if (!release_cards->empty()) {
-        // The Videos section lists New Releases (series), replacing both the
-        // old Recent Uploads episode feed and the separate Series category.
-        std::erase_if(categories, [](const hanimepp::Category& category) {
-            return category.name == "Videos" || category.name == "Series";
-        });
-        hanimepp::Category videos{"Videos", {}};
-        videos.urls.reserve(release_cards->size());
-        for (auto& card : *release_cards) {
-            videos.urls.push_back(card.url);
-            video_cards.insert_or_assign(card.url, std::move(card));
-        }
-        categories.insert(categories.begin(), std::move(videos));
     }
 
     const bool interactive = !force_plain &&
                              isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
 
     if (interactive) {
-        return hanimepp::run_tui(categories, url, video_cards, quality_height);
+        return hanimepp::run_tui(
+            std::move(*page),
+            [](std::string_view target) {
+                return hanimepp::load_feed_page(target);
+            },
+            quality_height
+        );
     }
 
-    print_plain(categories, url, video_cards);
+    print_plain(page->categories, page->source_url, page->video_cards);
     return 0;
 }

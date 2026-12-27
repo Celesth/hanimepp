@@ -1,7 +1,9 @@
 #include "tui.hpp"
 
 #include "../client/http_client.hpp"
+#include "../core/url.hpp"
 #include "../modules/cache.hpp"
+#include "../modules/feed.hpp"
 #include "../video/video.hpp"
 #include "image.hpp"
 
@@ -101,6 +103,7 @@ enum class Key {
     Back,
     Preview,
     Quality,
+    Search,
     Quit,
     None,
 };
@@ -148,6 +151,7 @@ Key read_key() {
         case 'V': return Key::Preview;
         case 'r':
         case 'R': return Key::Quality;
+        case '/': return Key::Search;
         case 'q':
         case 'Q':
         case 3: return Key::Quit;
@@ -310,17 +314,6 @@ std::string fallback_title_from_url(std::string_view url) {
     return slug;
 }
 
-std::string video_title(
-    const std::string& url,
-    const std::unordered_map<std::string, VideoCard>& video_cards
-) {
-    if (auto it = video_cards.find(url);
-        it != video_cards.end() && !it->second.title.empty()) {
-        return it->second.title;
-    }
-    return fallback_title_from_url(url);
-}
-
 void draw_centered_message(const Size& size, const std::string& line1, const std::string& line2) {
     const std::string text1 = fit(sanitize(line1), std::max(1, size.width - 2));
     const std::string text2 = fit(sanitize(line2), std::max(1, size.width - 2));
@@ -343,6 +336,47 @@ void wait_for_enter() {
     int ch = 0;
     while ((ch = std::getchar()) != EOF && ch != '\n') {
     }
+}
+
+std::string prompt_search(RawTerminal& terminal) {
+    terminal.suspend();
+    const std::string prompt = "Search hanime.moe: ";
+    RawTerminal::write_all(prompt);
+    std::string query;
+    char ch = 0;
+    while (::read(STDIN_FILENO, &ch, 1) == 1) {
+        if (ch == '\n' || ch == '\r') {
+            break;
+        }
+        if ((ch == 127 || ch == 8) && !query.empty()) {
+            query.pop_back();
+            RawTerminal::write_all("\b \b");
+        } else if (static_cast<unsigned char>(ch) >= 0x20 && ch != 127) {
+            query.push_back(ch);
+        }
+    }
+    RawTerminal::write_all("\n");
+    terminal.resume();
+    const auto first = query.find_first_not_of(" \t");
+    if (first == std::string::npos) {
+        return {};
+    }
+    const auto last = query.find_last_not_of(" \t");
+    return query.substr(first, last - first + 1);
+}
+
+std::string link_label(
+    const std::string& url,
+    const std::unordered_map<std::string, VideoCard>& video_cards
+) {
+    if (auto it = video_cards.find(url);
+        it != video_cards.end() && !it->second.title.empty()) {
+        return it->second.title;
+    }
+    if (is_video_page_url(url) || is_series_page_url(url)) {
+        return fallback_title_from_url(url);
+    }
+    return url;
 }
 
 std::vector<std::string> wrap_text(std::string_view text, int width) {
@@ -615,9 +649,9 @@ void draw_series_detail(
     }
 
     const std::string footer = info.episodes.empty()
-        ? "r: quality " + std::string{quality} + " | h/back: return | q: quit"
+        ? "r: quality " + std::string{quality} + " | /: search | h/back: return | q: quit"
         : "j/k: episode | Enter: play | r: quality " + std::string{quality} +
-              " | h/back: return | q: quit";
+              " | /: search | h/back: return | q: quit";
     const std::string fitted_footer = fit(footer, std::max(1, width - 2));
     put(
         footer_y,
@@ -631,11 +665,13 @@ void draw_series_detail(
 } // namespace
 
 int run_tui(
-    const std::vector<Category>& categories,
-    std::string_view source_url,
-    const std::unordered_map<std::string, VideoCard>& video_cards,
+    FeedPage initial_page,
+    std::function<std::expected<FeedPage, ScrapeError>(std::string_view)> load_page,
     int initial_quality_height
 ) {
+    std::vector<Category> categories = std::move(initial_page.categories);
+    std::unordered_map<std::string, VideoCard> video_cards = std::move(initial_page.video_cards);
+    std::string source_url = std::move(initial_page.source_url);
     if (categories.empty()) {
         std::fputs("No links to display.\n", stderr);
         return 0;
@@ -668,7 +704,7 @@ int run_tui(
         if (auto it = series_cache.find(url); it != series_cache.end()) {
             return &it->second;
         }
-        auto page_html = fetch_html(url);
+        auto page_html = load_or_fetch_html(url, std::chrono::minutes(60));
         if (!page_html) {
             return std::unexpected(page_html.error());
         }
@@ -801,14 +837,13 @@ int run_tui(
             }
 
             lines.push_back(panel_line(
-                center_text("j/k or arrows: move | Enter: open | q: quit", layout.inner_width),
+                center_text("j/k or arrows: move | Enter: open | /: search | q: quit", layout.inner_width),
                 layout.inner_width
             ));
             lines.push_back(horizontal_border(layout.panel_width));
             draw_panel(layout, lines);
         } else if (current_view == View::Links) {
             const auto& category = categories[selected_category];
-            const bool videos_category = category.name == "Videos";
             const auto count = category.urls.size();
             if (selected_link >= count && count > 0) {
                 selected_link = count - 1;
@@ -845,9 +880,7 @@ int run_tui(
                 std::string line;
                 if (index < count) {
                     const std::string& url = category.urls[index];
-                    const std::string label = videos_category
-                        ? video_title(url, video_cards)
-                        : url;
+                    const std::string label = link_label(url, video_cards);
                     line = (index == selected_link ? "> " : "  ") + sanitize(label);
                 }
                 lines.push_back(panel_line(std::move(line), layout.inner_width, index == selected_link));
@@ -856,7 +889,7 @@ int run_tui(
             lines.push_back(panel_line(
                 center_text(
                     "j/k move | Enter open | p poster | r quality: " +
-                        quality_label(quality_height) + " | h back | q quit",
+                        quality_label(quality_height) + " | / search | h back | q quit",
                     layout.inner_width
                 ),
                 layout.inner_width
@@ -932,6 +965,43 @@ int run_tui(
             quality_height = next_quality(quality_height);
             continue;
         }
+        if (key == Key::Search) {
+            const std::string query = prompt_search(terminal);
+            if (query.empty()) {
+                status = "Search cancelled";
+                continue;
+            }
+            draw_centered_message(
+                terminal_size(),
+                "Searching for " + sanitize(query) + "...",
+                ""
+            );
+            auto result = load_page(search_url(query));
+            if (!result) {
+                status = std::string{"Search failed: "} +
+                         scrape_error_name(result.error());
+                continue;
+            }
+            if (result->categories.empty()) {
+                status = "No search results for " + query;
+                continue;
+            }
+            categories = std::move(result->categories);
+            video_cards = std::move(result->video_cards);
+            source_url = std::move(result->source_url);
+            selected_category = 0;
+            selected_link = 0;
+            selected_episode = 0;
+            episode_scroll = 0;
+            scroll = 0;
+            series_cache.clear();
+            poster_url_cache.clear();
+            image_bytes_cache.clear();
+            failed_posters.clear();
+            status = "Search: " + query;
+            view = View::Links;
+            continue;
+        }
 
         if (current_view == View::Categories) {
             if (key == Key::Up && selected_category > 0) {
@@ -991,7 +1061,7 @@ int run_tui(
                         poster_url_cache[url] = poster_url;
                     }
                 } else {
-                    auto page_html = fetch_html(url);
+                    auto page_html = load_or_fetch_html(url, std::chrono::minutes(60));
                     if (!page_html) {
                         preview_message(
                             std::string{"Poster page fetch failed: "} +

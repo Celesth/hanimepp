@@ -1,4 +1,5 @@
 #include "../client/http_client.hpp"
+#include "../core/url.hpp"
 #include "../modules/site.hpp"
 #include "../parser/html_parser.hpp"
 #include "../video/video.hpp"
@@ -51,6 +52,13 @@ nlohmann::json card_json(const hanimepp::VideoCard& card) {
         {"url", card.url},
         {"title", card.title},
         {"poster_url", card.poster_url},
+        {"thumbnail_url", card.thumbnail_url},
+        {"brand", card.brand},
+        {"views", card.views},
+        {"year", card.year},
+        {"episodes", card.episodes},
+        {"duration", card.duration},
+        {"is_series", card.is_series},
     };
 }
 
@@ -125,7 +133,57 @@ Java_moe_hanimepp_NativeBridge_getHomeJson(JNIEnv* env, jobject /*thiz*/) {
         return respond_json(env, error_payload(html.error()));
     }
 
-    auto cards = hanimepp::extract_new_release_cards(*html, hanimepp::kBaseUrl);
+    auto sections = hanimepp::extract_home_sections(*html, hanimepp::kBaseUrl);
+    if (!sections) {
+        return respond_json(env, error_payload(sections.error()));
+    }
+    if (sections->empty()) {
+        return respond_json(env, error_payload(ScrapeError::ParseFailed));
+    }
+
+    nlohmann::json sections_json = nlohmann::json::array();
+    nlohmann::json release_items = nlohmann::json::array();
+    for (const auto& section : *sections) {
+        nlohmann::json items = nlohmann::json::array();
+        for (const auto& card : section.items) {
+            auto encoded = card_json(card);
+            if (section.id == "releases") {
+                release_items.push_back(encoded);
+            }
+            items.push_back(std::move(encoded));
+        }
+        sections_json.push_back({
+            {"id", section.id},
+            {"title", section.title},
+            {"is_series", section.is_series},
+            {"items", std::move(items)},
+        });
+    }
+    return respond_json(env, {
+        {"ok", true},
+        {"items", std::move(release_items)},
+        {"sections", std::move(sections_json)},
+    });
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_moe_hanimepp_NativeBridge_getSearchJson(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jstring jquery
+) {
+    const std::string query = jstring_to_utf8(env, jquery);
+    if (query.empty()) {
+        return respond_json(env, error_payload(ScrapeError::ParseFailed));
+    }
+
+    const std::string url = hanimepp::search_url(query, hanimepp::kBaseUrl);
+    auto html = hanimepp::fetch_html(url);
+    if (!html) {
+        return respond_json(env, error_payload(html.error()));
+    }
+
+    auto cards = hanimepp::extract_search_cards(*html, url);
     if (!cards) {
         return respond_json(env, error_payload(cards.error()));
     }
@@ -136,6 +194,8 @@ Java_moe_hanimepp_NativeBridge_getHomeJson(JNIEnv* env, jobject /*thiz*/) {
     }
     return respond_json(env, {
         {"ok", true},
+        {"query", query},
+        {"url", url},
         {"items", std::move(items)},
     });
 }

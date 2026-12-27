@@ -121,6 +121,26 @@ std::filesystem::path image_cache_path(std::string_view url) {
     return image_cache_dir() / name.str();
 }
 
+namespace {
+std::filesystem::path page_cache_path(std::string_view url) {
+    std::ostringstream name;
+    name << std::hex << std::setfill('0') << std::setw(16) << fnv1a64(url) << ".html";
+    return image_cache_dir() / name.str();
+}
+
+bool is_fresh(const std::filesystem::path& path, std::chrono::seconds max_age) {
+    std::error_code ec;
+    const auto modified = std::filesystem::last_write_time(path, ec);
+    if (ec) {
+        return false;
+    }
+    const auto age = std::chrono::duration_cast<std::chrono::seconds>(
+        std::filesystem::file_time_type::clock::now() - modified
+    );
+    return age <= max_age;
+}
+} // namespace
+
 std::expected<std::string, ScrapeError> load_or_fetch_image(std::string_view url) {
     const auto path = image_cache_path(url);
     if (auto cached = read_nonempty_file(path)) {
@@ -133,6 +153,29 @@ std::expected<std::string, ScrapeError> load_or_fetch_image(std::string_view url
     }
     (void)store_file(path, *fetched);
     return *fetched;
+}
+
+std::expected<std::string, ScrapeError> load_or_fetch_html(
+    std::string_view url,
+    std::chrono::seconds max_age,
+    bool force_refresh
+) {
+    const auto path = page_cache_path(url);
+    auto cached = read_nonempty_file(path);
+    if (!force_refresh && cached && is_fresh(path, max_age)) {
+        return cached;
+    }
+
+    auto fetched = fetch_html(url);
+    if (!fetched) {
+        // Keep serving stale cached pages when the network is unavailable.
+        if (cached) {
+            return cached;
+        }
+        return std::unexpected(fetched.error());
+    }
+    (void)store_file(path, *fetched);
+    return fetched;
 }
 
 std::expected<std::filesystem::path, ScrapeError> cache_file(

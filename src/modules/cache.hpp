@@ -2,6 +2,7 @@
 
 #include "../modules/scraper_error.hpp"
 
+#include <chrono>
 #include <expected>
 #include <filesystem>
 #include <string>
@@ -22,6 +23,14 @@ std::expected<std::string, ScrapeError> load_or_fetch_image(std::string_view url
 std::expected<std::filesystem::path, ScrapeError> cache_file(
     std::string_view url,
     std::string_view referer = {}
+);
+
+// Cache HTML pages (titles/metadata) under the same config cache directory.
+// Stale entries are refreshed after max_age unless force_refresh is set.
+std::expected<std::string, ScrapeError> load_or_fetch_html(
+    std::string_view url,
+    std::chrono::seconds max_age = std::chrono::minutes(10),
+    bool force_refresh = false
 );
 
 } // namespace hanimepp

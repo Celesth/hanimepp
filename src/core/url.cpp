@@ -96,6 +96,27 @@ std::string normalize_url(std::string_view url) {
     return result;
 }
 
+std::string percent_encode(std::string_view text) {
+    static constexpr char kHex[] = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(text.size());
+    for (const unsigned char ch : text) {
+        const bool unreserved =
+            (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+            (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' || ch == '.' || ch == '~';
+        if (unreserved) {
+            out.push_back(static_cast<char>(ch));
+        } else if (ch == ' ') {
+            out += "%20";
+        } else {
+            out.push_back('%');
+            out.push_back(kHex[ch >> 4]);
+            out.push_back(kHex[ch & 0x0F]);
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 std::string resolve_url(std::string_view url, std::string_view base_url) {
@@ -163,6 +184,31 @@ std::string resolve_url(std::string_view url, std::string_view base_url) {
     }
     merged.append(url);
     return normalize_url(merged);
+}
+
+std::string search_url(std::string_view query, std::string_view base_url) {
+    const auto first = query.find_first_not_of(" \t\r\n");
+    if (first == std::string_view::npos) {
+        return {};
+    }
+    const auto last = query.find_last_not_of(" \t\r\n");
+    const std::string_view trimmed = query.substr(first, last - first + 1);
+
+    // A pasted search URL (e.g. https://hanime.moe/search?q=...) can be used
+    // as-is; plain queries are encoded into the site's /search?q= endpoint.
+    if ((trimmed.starts_with("http://") || trimmed.starts_with("https://")) &&
+        trimmed.find("/search") != std::string_view::npos) {
+        return std::string{trimmed};
+    }
+
+    std::string base{base_url};
+    while (!base.empty() && base.back() == '/') {
+        base.pop_back();
+    }
+    if (base.empty()) {
+        base = "https://hanime.moe";
+    }
+    return base + "/search?q=" + percent_encode(trimmed);
 }
 
 } // namespace hanimepp

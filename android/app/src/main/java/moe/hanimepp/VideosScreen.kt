@@ -1,18 +1,15 @@
 package moe.hanimepp
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,13 +20,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
-import moe.hanimepp.ui.components.GroupedCard
 import moe.hanimepp.ui.components.IosButton
 import moe.hanimepp.ui.components.IosButtonStyle
 import moe.hanimepp.ui.components.IosLargeTitle
@@ -37,18 +30,23 @@ import moe.hanimepp.ui.components.IosSectionHeader
 import moe.hanimepp.ui.components.floatingBottomBarClearance
 
 @Composable
-fun VideosScreen(onSeriesClick: (SeriesCard) -> Unit) {
-    var state by remember { mutableStateOf<LoadState<List<SeriesCard>>>(LoadState.Loading) }
+fun VideosScreen(
+    history: List<WatchEntry>,
+    onContinueWatching: (WatchEntry) -> Unit,
+    onSeriesClick: (MediaCard) -> Unit,
+    onPlayVideo: (MediaCard) -> Unit,
+) {
+    var state by remember { mutableStateOf<LoadState<HomeFeed>>(LoadState.Loading) }
     var reloadToken by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(reloadToken) {
         state = LoadState.Loading
         state = try {
-            LoadState.Success(NativeApi.fetchNewReleases())
+            LoadState.Success(NativeApi.fetchHome(forceRefresh = reloadToken > 0))
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            LoadState.Error(error.message ?: "Could not load New Releases.")
+            LoadState.Error(error.message ?: "Could not load the home feed.")
         }
     }
 
@@ -62,12 +60,12 @@ fun VideosScreen(onSeriesClick: (SeriesCard) -> Unit) {
             top = 16.dp,
             bottom = floatingBottomBarClearance(),
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
             IosLargeTitle(
                 title = "Videos",
-                subtitle = "New Releases · hanimepp ${BuildConfig.VERSION_NAME}",
+                subtitle = "hanimepp ${BuildConfig.VERSION_NAME}",
                 trailing = {
                     IosButton(
                         text = "Refresh",
@@ -79,14 +77,43 @@ fun VideosScreen(onSeriesClick: (SeriesCard) -> Unit) {
             )
         }
 
+        if (history.isNotEmpty()) {
+            item(key = "continue-header") {
+                IosSectionHeader(
+                    text = "Continue Watching",
+                    trailing = {
+                        Text(
+                            text = "${history.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                )
+            }
+            item(key = "continue-row") {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(history, key = { it.episodeUrl }) { entry ->
+                        ContinueWatchingCard(
+                            entry = entry,
+                            onClick = { onContinueWatching(entry) },
+                        )
+                    }
+                }
+            }
+        }
+
         when (val current = state) {
             LoadState.Loading -> item {
-                LoadingCard("Loading New Releases…")
+                LoadingCard("Loading videos…")
+                Spacer(Modifier.height(6.dp))
             }
 
             is LoadState.Error -> item {
                 MessageCard(
-                    title = "Couldn't load New Releases",
+                    title = "Couldn't load videos",
                     message = current.message,
                     actionText = "Try again",
                     onAction = { reloadToken++ },
@@ -94,62 +121,52 @@ fun VideosScreen(onSeriesClick: (SeriesCard) -> Unit) {
             }
 
             is LoadState.Success -> {
-                item {
-                    IosSectionHeader("New Releases (${current.value.size})")
-                }
-                if (current.value.isEmpty()) {
+                val sections = current.value.sections
+                if (sections.isEmpty()) {
                     item {
                         MessageCard(
-                            title = "No releases found",
-                            message = "The homepage didn't list any series. Try refreshing in a moment.",
+                            title = "No videos found",
+                            message = "The homepage didn't list any sections. Try refreshing in a moment.",
                             actionText = "Refresh",
                             onAction = { reloadToken++ },
                         )
                     }
                 } else {
-                    items(current.value, key = { it.url }) { card ->
-                        SeriesRow(card = card, onClick = { onSeriesClick(card) })
+                    sections.forEach { section ->
+                        item(key = "section-header:${section.id}") {
+                            IosSectionHeader(
+                                text = section.title,
+                                trailing = {
+                                    Text(
+                                        text = "${section.items.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
+                            )
+                        }
+                        item(key = "section-row:${section.id}") {
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(section.items, key = { it.url }) { card ->
+                                    if (card.isSeries) {
+                                        PortraitSeriesCard(
+                                            card = card,
+                                            onClick = { onSeriesClick(card) },
+                                        )
+                                    } else {
+                                        LandscapeVideoCard(
+                                            card = card,
+                                            onClick = { onPlayVideo(card) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SeriesRow(card: SeriesCard, onClick: () -> Unit) {
-    GroupedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PosterImage(
-                url = card.posterUrl,
-                contentDescription = card.title,
-                modifier = Modifier
-                    .width(72.dp)
-                    .height(100.dp)
-                    .clip(PosterShape),
-            )
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = card.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "Series",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }

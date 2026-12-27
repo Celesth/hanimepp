@@ -36,6 +36,7 @@ object NativeBridge {
     }
 
     external fun getHomeJson(): ByteArray
+    external fun getSearchJson(query: String): ByteArray
     external fun getSeriesJson(url: String): ByteArray
     external fun resolveStreamJson(url: String): ByteArray
 

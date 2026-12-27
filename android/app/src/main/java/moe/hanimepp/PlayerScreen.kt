@@ -2,45 +2,53 @@
 
 package moe.hanimepp
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.net.Uri
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -53,6 +61,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import moe.hanimepp.ui.components.IosButton
 import moe.hanimepp.ui.components.IosButtonStyle
 import moe.hanimepp.ui.components.IosSectionHeader
@@ -63,8 +73,39 @@ fun PlayerScreen(
     request: PlaybackRequest,
     initialQualityIndex: Int,
     onQualityChanged: (Int) -> Unit,
+    onProgress: (Long, Long) -> Unit,
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
+
+    // Immersive fullscreen playback: hide the system bars and switch to
+    // landscape while this screen is active, then restore everything on exit.
+    DisposableEffect(Unit) {
+        val activity = context.findActivity()
+        val window = activity?.window
+        val previousOrientation = activity?.requestedOrientation
+        if (activity != null && window != null) {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            if (window != null) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                WindowCompat.getInsetsController(window, window.decorView)
+                    .show(WindowInsetsCompat.Type.systemBars())
+                WindowCompat.setDecorFitsSystemWindows(window, true)
+            }
+            if (activity != null && previousOrientation != null) {
+                activity.requestedOrientation = previousOrientation
+            }
+        }
+    }
+
     var state by remember(request.episode.url) {
         mutableStateOf<LoadState<VideoStream>>(LoadState.Loading)
     }
@@ -81,90 +122,76 @@ fun PlayerScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding(),
+            .background(Color.Black),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IosButton(
-                text = "Back",
-                onClick = onBack,
-                icon = Icons.AutoMirrored.Filled.ArrowBack,
-                style = IosButtonStyle.Tonal,
-                height = 40.dp,
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = episodeTitle(request.episode, 0),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        when (val current = state) {
+            LoadState.Loading -> Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                CircularProgressIndicator(
+                    strokeWidth = 2.dp,
+                    color = Color.White,
                 )
+                Spacer(Modifier.height(12.dp))
                 Text(
-                    text = request.series.title,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    text = "Resolving stream…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.75f),
                 )
             }
+
+            is LoadState.Error -> Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "Playback unavailable",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = current.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.72f),
+                )
+                Spacer(Modifier.height(14.dp))
+                IosButton(
+                    text = "Try again",
+                    onClick = { reloadToken++ },
+                    style = IosButtonStyle.Tonal,
+                    height = 40.dp,
+                )
+            }
+
+            is LoadState.Success -> PlayerContent(
+                request = request,
+                stream = current.value,
+                initialQualityIndex = initialQualityIndex,
+                onQualityChanged = onQualityChanged,
+                onProgress = onProgress,
+                onBack = onBack,
+            )
         }
 
-        when (val current = state) {
-            LoadState.Loading -> Box(
+        if (state !is LoadState.Success) {
+            Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                    .align(Alignment.TopStart)
                     .padding(16.dp),
-                contentAlignment = Alignment.Center,
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = "Resolving stream…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            is LoadState.Error -> Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                MessageCard(
-                    title = "Playback unavailable",
-                    message = current.message,
-                    actionText = "Try again",
-                    onAction = { reloadToken++ },
-                )
-            }
-
-            is LoadState.Success -> Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            ) {
-                PlayerContent(
-                    stream = current.value,
-                    initialQualityIndex = initialQualityIndex,
-                    onQualityChanged = onQualityChanged,
+                IosButton(
+                    text = "Back",
+                    onClick = onBack,
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    style = IosButtonStyle.Tonal,
+                    height = 40.dp,
                 )
             }
         }
@@ -173,12 +200,15 @@ fun PlayerScreen(
 
 @Composable
 private fun PlayerContent(
+    request: PlaybackRequest,
     stream: VideoStream,
     initialQualityIndex: Int,
     onQualityChanged: (Int) -> Unit,
+    onProgress: (Long, Long) -> Unit,
+    onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    var qualityIndex by remember {
+    var qualityIndex by remember(stream) {
         mutableIntStateOf(initialQualityIndex.coerceIn(0, qualityOptions.lastIndex))
     }
     var subtitleIndex by remember(stream) {
@@ -187,6 +217,18 @@ private fun PlayerContent(
     var playerError by remember { mutableStateOf<String?>(null) }
     var currentTracks by remember { mutableStateOf<Tracks?>(null) }
     var tracksRevision by remember { mutableIntStateOf(0) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var isBuffering by remember { mutableStateOf(true) }
+    var positionMs by remember {
+        mutableLongStateOf(request.startPositionMs.coerceAtLeast(0L))
+    }
+    var durationMs by remember { mutableLongStateOf(0L) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var controlsToken by remember { mutableIntStateOf(0) }
+    var showMenu by remember { mutableStateOf(false) }
+    var scrubPosition by remember { mutableStateOf<Float?>(null) }
+    val currentOnProgress by rememberUpdatedState(onProgress)
+    val tapSource = remember { MutableInteractionSource() }
 
     val exoPlayer = remember(stream) {
         val requestHeaders: Map<String, String> = if (stream.embedUrl.isNotBlank()) {
@@ -215,12 +257,45 @@ private fun PlayerContent(
 
             override fun onPlayerError(error: PlaybackException) {
                 playerError = error.message ?: "Playback error"
+                controlsVisible = true
+            }
+
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                isBuffering = playbackState == Player.STATE_BUFFERING
             }
         }
         exoPlayer.addListener(listener)
         onDispose {
+            val duration = exoPlayer.duration
+            currentOnProgress(
+                exoPlayer.currentPosition.coerceAtLeast(0L),
+                if (duration > 0L) duration else 0L,
+            )
             exoPlayer.removeListener(listener)
             exoPlayer.release()
+        }
+    }
+
+    LaunchedEffect(exoPlayer) {
+        var ticks = 0
+        while (isActive) {
+            positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            val duration = exoPlayer.duration
+            if (duration > 0L) {
+                durationMs = duration
+            }
+            ticks++
+            if (ticks >= 4) {
+                ticks = 0
+                if (duration > 0L) {
+                    currentOnProgress(positionMs, duration)
+                }
+            }
+            delay(500L)
         }
     }
 
@@ -231,7 +306,11 @@ private fun PlayerContent(
     LaunchedEffect(exoPlayer, selection.url) {
         playerError = null
         val firstMedia = exoPlayer.currentMediaItem == null
-        val position = if (firstMedia) 0L else exoPlayer.currentPosition.coerceAtLeast(0L)
+        val position = if (firstMedia) {
+            request.startPositionMs.coerceAtLeast(0L)
+        } else {
+            exoPlayer.currentPosition.coerceAtLeast(0L)
+        }
         exoPlayer.setMediaItem(buildMediaItem(stream, selection.url), position)
         if (firstMedia) {
             exoPlayer.playWhenReady = true
@@ -243,122 +322,492 @@ private fun PlayerContent(
         applySubtitleSelection(exoPlayer, currentTracks, stream, subtitleIndex)
     }
 
-    Column(
+    LaunchedEffect(controlsVisible, controlsToken, isPlaying, showMenu) {
+        if (controlsVisible && isPlaying && !showMenu) {
+            delay(3_500L)
+            controlsVisible = false
+        }
+    }
+
+    val bumpControls: () -> Unit = {
+        controlsVisible = true
+        controlsToken++
+    }
+
+    BackHandler(enabled = showMenu) {
+        showMenu = false
+        controlsToken++
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+            .background(Color.Black),
     ) {
+        AndroidView(
+            factory = { viewContext ->
+                PlayerView(viewContext).apply {
+                    useController = false
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    setKeepContentOnPlayerReset(true)
+                    keepScreenOn = true
+                }
+            },
+            update = { view ->
+                view.player = exoPlayer
+            },
+            onRelease = { view ->
+                view.player = null
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // Tapping the video toggles the overlay controls.
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .background(Color.Black),
-        ) {
-            AndroidView(
-                factory = { viewContext ->
-                    PlayerView(viewContext).apply {
-                        useController = true
-                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                        setKeepContentOnPlayerReset(true)
-                        keepScreenOn = true
-                    }
-                },
-                update = { view ->
-                    view.player = exoPlayer
-                },
-                onRelease = { view ->
-                    view.player = null
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            playerError?.let { message ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.78f))
-                        .padding(16.dp),
-                    contentAlignment = Alignment.Center,
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = tapSource,
+                    indication = null,
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "Playback failed",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White,
+                    if (showMenu) {
+                        showMenu = false
+                        controlsVisible = true
+                    } else {
+                        controlsVisible = !controlsVisible
+                    }
+                    controlsToken++
+                },
+        )
+
+        AnimatedVisibility(
+            visible = controlsVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                // Top bar
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.72f),
+                                    Color.Transparent,
+                                )
+                            )
                         )
-                        Spacer(Modifier.height(6.dp))
+                        .padding(horizontal = 18.dp)
+                        .padding(top = 12.dp, bottom = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IosButton(
+                        text = "Back",
+                        onClick = onBack,
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        style = IosButtonStyle.Tonal,
+                        height = 38.dp,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            text = message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFB3B3B8),
-                            textAlign = TextAlign.Center,
-                            maxLines = 3,
+                            text = episodeTitle(request.episode, 0),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(12.dp))
-                        IosButton(
-                            text = "Retry",
+                        if (request.series.title.isNotBlank()) {
+                            Text(
+                                text = request.series.title,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.70f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    PlayerIconButton(
+                        icon = Icons.Filled.Settings,
+                        contentDescription = "Playback settings",
+                        onClick = {
+                            showMenu = !showMenu
+                            bumpControls()
+                        },
+                    )
+                }
+
+                // Center play / pause or buffering indicator.
+                Box(
+                    modifier = Modifier.align(Alignment.Center),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isBuffering) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(54.dp),
+                            strokeWidth = 3.dp,
+                            color = Color.White,
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) {
+                                    if (isPlaying) {
+                                        exoPlayer.pause()
+                                    } else {
+                                        exoPlayer.play()
+                                    }
+                                    bumpControls()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isPlaying) {
+                                PauseGlyph()
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = "Play",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(40.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Bottom seek bar + quality/subtitle shortcuts.
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.86f),
+                                )
+                            )
+                        )
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 34.dp, bottom = 12.dp),
+                ) {
+                    val maxDuration = durationMs.coerceAtLeast(1L).toFloat()
+                    val sliderValue = (scrubPosition ?: positionMs.toFloat())
+                        .coerceIn(0f, maxDuration)
+                    Slider(
+                        value = sliderValue,
+                        onValueChange = { value ->
+                            scrubPosition = value
+                            controlsVisible = true
+                            controlsToken++
+                        },
+                        onValueChangeFinished = {
+                            val target = scrubPosition
+                            if (target != null) {
+                                val targetMs = target.toLong().coerceAtLeast(0L)
+                                exoPlayer.seekTo(targetMs)
+                                positionMs = targetMs
+                            }
+                            scrubPosition = null
+                            controlsToken++
+                        },
+                        valueRange = 0f..maxDuration,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = Color.White,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.30f),
+                            activeTickColor = Color.Transparent,
+                            inactiveTickColor = Color.Transparent,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(30.dp),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = formatTime(scrubPosition?.toLong() ?: positionMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = " / ${formatTime(durationMs)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.68f),
+                        )
+                        Spacer(Modifier.weight(1f))
+                        ControlChip(
+                            label = "Quality: ${qualityOptions[qualityIndex].label}",
                             onClick = {
-                                playerError = null
-                                exoPlayer.prepare()
+                                showMenu = true
+                                bumpControls()
                             },
-                            style = IosButtonStyle.Tonal,
-                            height = 38.dp,
+                        )
+                        if (stream.subtitles.isNotEmpty()) {
+                            Spacer(Modifier.width(8.dp))
+                            ControlChip(
+                                label = if (subtitleIndex < 0) {
+                                    "Subtitles: Off"
+                                } else {
+                                    "CC: ${subtitleName(stream.subtitles[subtitleIndex], subtitleIndex)}"
+                                },
+                                onClick = {
+                                    showMenu = true
+                                    bumpControls()
+                                },
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        ControlChip(
+                            label = "Menu",
+                            onClick = {
+                                showMenu = true
+                                bumpControls()
+                            },
                         )
                     }
                 }
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(16.dp),
+        // Playback menu overlay (quality + subtitles), shown over the video.
+        AnimatedVisibility(
+            visible = showMenu,
+            enter = fadeIn() + slideInHorizontally(initialOffsetX = { it / 2 }),
+            exit = fadeOut() + slideOutHorizontally(targetOffsetX = { it / 2 }),
+            modifier = Modifier.align(Alignment.CenterEnd),
         ) {
-            IosSectionHeader("Quality")
-            Spacer(Modifier.height(8.dp))
-            PillSegmentedControl(
-                options = qualityOptions.map { it.label },
-                selectedIndex = qualityIndex,
-                onSelect = { index ->
-                    qualityIndex = index
-                    onQualityChanged(index)
-                },
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = qualitySummary(stream, qualityOptions[qualityIndex], selection),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            if (stream.subtitles.isNotEmpty()) {
-                Spacer(Modifier.height(18.dp))
-                IosSectionHeader("Subtitles")
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ChoiceChip(
-                        label = "Off",
-                        selected = subtitleIndex < 0,
-                        onClick = { subtitleIndex = -1 },
+            Column(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(340.dp)
+                    .background(Color(0xF2121214))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
                     )
-                    stream.subtitles.forEachIndexed { index, track ->
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Playback",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f),
+                    )
+                    PlayerIconButton(
+                        icon = Icons.Filled.Close,
+                        contentDescription = "Close playback menu",
+                        onClick = {
+                            showMenu = false
+                            controlsToken++
+                        },
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                IosSectionHeader("Quality")
+                Spacer(Modifier.height(8.dp))
+                PillSegmentedControl(
+                    options = qualityOptions.map { it.label },
+                    selectedIndex = qualityIndex,
+                    onSelect = { index ->
+                        qualityIndex = index
+                        onQualityChanged(index)
+                        controlsToken++
+                    },
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = qualitySummary(stream, qualityOptions[qualityIndex], selection),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                if (stream.subtitles.isNotEmpty()) {
+                    Spacer(Modifier.height(18.dp))
+                    IosSectionHeader("Subtitles")
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         ChoiceChip(
-                            label = subtitleName(track, index),
-                            selected = subtitleIndex == index,
-                            onClick = { subtitleIndex = index },
+                            label = "Off",
+                            selected = subtitleIndex < 0,
+                            onClick = {
+                                subtitleIndex = -1
+                                controlsToken++
+                            },
                         )
+                        stream.subtitles.forEachIndexed { index, track ->
+                            ChoiceChip(
+                                label = subtitleName(track, index),
+                                selected = subtitleIndex == index,
+                                onClick = {
+                                    subtitleIndex = index
+                                    controlsToken++
+                                },
+                            )
+                        }
                     }
+                }
+
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    text = "Quality changes restart the stream at the current position. Subtitles are downloaded from hanime.moe.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        playerError?.let { message ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.80f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Playback failed",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.72f),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    IosButton(
+                        text = "Retry",
+                        onClick = {
+                            playerError = null
+                            exoPlayer.prepare()
+                            bumpControls()
+                        },
+                        style = IosButtonStyle.Tonal,
+                        height = 38.dp,
+                    )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun PlayerIconButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.14f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = Color.White,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun ControlChip(
+    label: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White.copy(alpha = 0.15f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun PauseGlyph() {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(6.dp)
+                .height(24.dp)
+                .clip(RoundedCornerShape(1.dp))
+                .background(Color.White),
+        )
+        Box(
+            modifier = Modifier
+                .width(6.dp)
+                .height(24.dp)
+                .clip(RoundedCornerShape(1.dp))
+                .background(Color.White),
+        )
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 private data class SelectedStream(
