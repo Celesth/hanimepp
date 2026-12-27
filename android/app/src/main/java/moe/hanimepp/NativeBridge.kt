@@ -2,11 +2,9 @@ package moe.hanimepp
 
 import android.os.SystemClock
 import android.util.Log
+import android.webkit.CookieManager
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.net.CookieHandler
-import java.net.CookieManager
-import java.net.CookiePolicy
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -33,13 +31,13 @@ object NativeBridge {
 
     private val requestLock = Any()
     private var nextRequestSlotMs = 0L
-    private val cookieManager = CookieManager(null, CookiePolicy.ACCEPT_ALL)
+    private val cookieManager = CookieManager.getInstance()
 
     @Volatile
     private var customHeaders: Map<String, String> = emptyMap()
 
     init {
-        CookieHandler.setDefault(cookieManager)
+        cookieManager.setAcceptCookie(true)
         System.loadLibrary("hanimepp_native")
     }
 
@@ -120,6 +118,9 @@ object NativeBridge {
                 if (referer.isNotEmpty()) {
                     connection.setRequestProperty("Referer", referer)
                 }
+                cookieManager.getCookie(url)?.takeIf { it.isNotBlank() }?.let { cookie ->
+                    connection.setRequestProperty("Cookie", cookie)
+                }
                 for ((name, value) in customHeaders) {
                     if (!name.equals("Accept-Encoding", ignoreCase = true)) {
                         try {
@@ -132,6 +133,7 @@ object NativeBridge {
                 DebugLog.log(TAG, "GET $url (accept=$accept)")
 
                 val code = connection.responseCode
+                storeResponseCookies(url, connection)
                 if (code in 200..299) {
                     val declaredLength = connection.contentLengthLong
                     if (declaredLength > MAX_RESPONSE_BYTES) {
@@ -243,6 +245,22 @@ object NativeBridge {
             }
         }
         return null
+    }
+
+    /** Stores Set-Cookie response headers in the shared WebView cookie jar. */
+    private fun storeResponseCookies(url: String, connection: HttpURLConnection) {
+        try {
+            for ((name, values) in connection.headerFields) {
+                if (name == null || !name.equals("Set-Cookie", ignoreCase = true)) {
+                    continue
+                }
+                for (value in values) {
+                    cookieManager.setCookie(url, value)
+                }
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not store cookies for $url", error)
+        }
     }
 
     private fun sleepQuietly(ms: Long): Boolean {
