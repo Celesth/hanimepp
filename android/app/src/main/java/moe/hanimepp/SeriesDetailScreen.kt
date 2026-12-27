@@ -157,14 +157,22 @@ fun SeriesDetailScreen(
                                 series = series,
                                 isFavorite = isFavorite(series.url),
                                 onToggleFavorite = { onToggleFavorite(series) },
+                                modifier = Modifier.elementMotionBlur(motionBlur),
                             )
                         }
                         if (series.synopsis.isNotBlank()) {
                             item {
                                 Column {
-                                    IosSectionHeader("Synopsis")
+                                    IosSectionHeader(
+                                        text = "Synopsis",
+                                        modifier = Modifier.elementMotionBlur(motionBlur),
+                                    )
                                     Spacer(Modifier.height(8.dp))
-                                    GroupedCard(modifier = Modifier.fillMaxWidth()) {
+                                    GroupedCard(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .elementMotionBlur(motionBlur)
+                                    ) {
                                         Text(
                                             text = series.synopsis,
                                             modifier = Modifier.padding(16.dp),
@@ -176,13 +184,17 @@ fun SeriesDetailScreen(
                             }
                         }
                         item {
-                            IosSectionHeader("Episodes (${series.episodes.size})")
+                            IosSectionHeader(
+                                text = "Episodes (${series.episodes.size})",
+                                modifier = Modifier.elementMotionBlur(motionBlur),
+                            )
                         }
                         if (series.episodes.isEmpty()) {
                             item {
                                 MessageCard(
                                     title = "No episodes",
                                     message = "This series doesn't have any playable episodes yet.",
+                                    modifier = Modifier.elementMotionBlur(motionBlur),
                                 )
                             }
                         } else {
@@ -196,6 +208,7 @@ fun SeriesDetailScreen(
                                     selected = index == effectiveIndex,
                                     posterFallback = series.coverUrl,
                                     onClick = { selectedIndex = index },
+                                    modifier = Modifier.elementMotionBlur(motionBlur),
                                 )
                             }
                         }
@@ -228,9 +241,10 @@ private fun SeriesHeader(
     series: SeriesDetail,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .scrollReveal(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -300,10 +314,11 @@ private fun EpisodeRow(
     selected: Boolean,
     posterFallback: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     ZoomCard(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         pressedScale = 0.965f,
     ) {
         GroupedCard(modifier = Modifier.fillMaxWidth()) {

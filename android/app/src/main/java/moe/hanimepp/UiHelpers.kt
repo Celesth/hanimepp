@@ -47,6 +47,8 @@ import moe.hanimepp.ui.components.GroupedCard
 import moe.hanimepp.ui.components.IosButton
 import moe.hanimepp.ui.components.IosButtonStyle
 import moe.hanimepp.ui.components.SquirclePillShape
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 sealed interface LoadState<out T> {
@@ -252,6 +254,108 @@ fun PortraitSeriesCard(
         }
     }
 }
+
+
+@Composable
+fun UpcomingReleaseCard(
+    card: MediaCard,
+    notified: Boolean,
+    onOpen: () -> Unit,
+    onToggleNotify: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val date = parseReleaseDate(card.releaseDate)
+    val released = date != null && date.isBefore(LocalDate.now())
+    Column(
+        modifier = modifier.width(150.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        ZoomCard(
+            onClick = onOpen,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(2f / 3f)
+                        .clip(CardShape)
+                        .background(Color(0xFF1C1C1E)),
+                ) {
+                    PosterImage(
+                        url = card.posterUrl.ifBlank { card.thumbnailUrl },
+                        contentDescription = card.title,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    if (card.releaseDate.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(8.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color.Black.copy(alpha = 0.76f))
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                text = formatReleaseDate(card.releaseDate),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = card.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (card.seriesTitle.isNotBlank() && card.seriesTitle != card.title) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = card.seriesTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (released) {
+            Text(
+                text = "Released",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            IosButton(
+                text = if (notified) "Reminder on" else "Notify me",
+                onClick = onToggleNotify,
+                modifier = Modifier.fillMaxWidth(),
+                style = if (notified) IosButtonStyle.Tonal else IosButtonStyle.Outline,
+                height = 32.dp,
+            )
+        }
+    }
+}
+
+fun parseReleaseDate(value: String): LocalDate? = try {
+    if (value.isBlank()) null else LocalDate.parse(value.take(10))
+} catch (_: Exception) {
+    null
+}
+
+fun formatReleaseDate(value: String): String {
+    val date = parseReleaseDate(value) ?: return value
+    return date.format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault()))
+}
+
 
 @Composable
 fun ContinueWatchingCard(

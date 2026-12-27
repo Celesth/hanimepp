@@ -34,6 +34,62 @@ class LibraryStore(context: Context) {
         }
     }
 
+    fun loadWatched(): List<WatchedSeries> {
+        val raw = preferences.getString(KEY_WATCHED, "[]") ?: "[]"
+        return try {
+            val array = JSONArray(raw)
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val url = item.optString("seriesUrl", "")
+                    if (url.isBlank()) continue
+                    add(
+                        WatchedSeries(
+                            seriesUrl = url,
+                            title = item.optString("title", ""),
+                            posterUrl = item.optString("posterUrl", ""),
+                            lastEpisodeTitle = item.optString("lastEpisodeTitle", ""),
+                            watchedAt = item.optLong("watchedAt", 0L),
+                        )
+                    )
+                }
+            }.sortedByDescending { it.watchedAt }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Records a watched series. Unlike Continue Watching entries, watched
+     * series are never removed automatically; only the user can remove them.
+     */
+    fun markWatched(
+        seriesUrl: String,
+        title: String,
+        posterUrl: String,
+        episodeTitle: String = "",
+    ) {
+        if (seriesUrl.isBlank()) return
+        val watched = loadWatched().toMutableList()
+        val existing = watched.firstOrNull { sameSeries(it.seriesUrl, seriesUrl) }
+        watched.removeAll { sameSeries(it.seriesUrl, seriesUrl) }
+        watched.add(
+            0,
+            WatchedSeries(
+                seriesUrl = seriesUrl,
+                title = title.ifBlank { existing?.title.orEmpty().ifBlank { "Untitled series" } },
+                posterUrl = posterUrl.ifBlank { existing?.posterUrl.orEmpty() },
+                lastEpisodeTitle = episodeTitle.ifBlank { existing?.lastEpisodeTitle.orEmpty() },
+                watchedAt = System.currentTimeMillis(),
+            )
+        )
+        saveWatched(watched.sortedByDescending { it.watchedAt })
+    }
+
+    fun removeWatched(seriesUrl: String) {
+        saveWatched(loadWatched().filterNot { sameSeries(it.seriesUrl, seriesUrl) })
+    }
+
     fun loadClips(): List<TimestampClip> {
         val raw = preferences.getString(KEY_CLIPS, "[]") ?: "[]"
         return try {
@@ -151,6 +207,21 @@ class LibraryStore(context: Context) {
         preferences.edit().putString(KEY_FAVORITES, array.toString()).apply()
     }
 
+    private fun saveWatched(watched: List<WatchedSeries>) {
+        val array = JSONArray()
+        for (entry in watched.sortedByDescending { it.watchedAt }) {
+            array.put(
+                JSONObject()
+                    .put("seriesUrl", entry.seriesUrl)
+                    .put("title", entry.title)
+                    .put("posterUrl", entry.posterUrl)
+                    .put("lastEpisodeTitle", entry.lastEpisodeTitle)
+                    .put("watchedAt", entry.watchedAt)
+            )
+        }
+        preferences.edit().putString(KEY_WATCHED, array.toString()).apply()
+    }
+
     private fun saveClips(clips: List<TimestampClip>) {
         val array = JSONArray()
         for (clip in clips.sortedByDescending { it.createdAt }) {
@@ -178,6 +249,7 @@ class LibraryStore(context: Context) {
     companion object {
         const val DEFAULT_CLIP_LENGTH_MS = 30_000L
         private const val KEY_FAVORITES = "favorites"
+        private const val KEY_WATCHED = "watched"
         private const val KEY_CLIPS = "clips"
         private const val MAX_CLIPS = 100
     }

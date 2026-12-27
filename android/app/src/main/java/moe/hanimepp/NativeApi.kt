@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.URLEncoder
 import java.security.MessageDigest
 import java.util.Locale
 
@@ -26,6 +27,8 @@ object NativeApi {
     private const val CACHE_SERIES_TTL_MS = 60 * 60 * 1000L
     private const val CACHE_SEARCH_TTL_MS = 10 * 60 * 1000L
     private const val CACHE_STREAM_TTL_MS = 10 * 60 * 1000L
+    private const val CACHE_BROWSE_TTL_MS = 30 * 60 * 1000L
+    private const val CACHE_BROWSE_FILTERS_TTL_MS = 6 * 60 * 60 * 1000L
 
     private lateinit var appContext: Context
 
@@ -55,8 +58,156 @@ object NativeApi {
                 sections.add(HomeSection("releases", "New Releases", fallback))
             }
         }
-        HomeFeed(sections)
+        val tags = mutableListOf<HomeTag>()
+        val tagsJson = json.optJSONArray("tags") ?: JSONArray()
+        for (index in 0 until tagsJson.length()) {
+            val item = tagsJson.optJSONObject(index) ?: continue
+            val name = item.text("name")
+            val slug = item.text("slug")
+            if (name.isBlank() || slug.isBlank()) continue
+            tags.add(
+                HomeTag(
+                    name = name,
+                    slug = slug,
+                    videosCount = item.integer("videos_count"),
+                )
+            )
+        }
+        HomeFeed(sections = sections, tags = tags)
     }
+
+    /**
+     * Extra discovery rows for Home, backed by the site's browse sorting. They
+     * are requested after the main Home feed is already visible and cached
+     * independently from the homepage response.
+     */
+    suspend fun fetchHomeExtraSections(forceRefresh: Boolean = false): List<HomeSection> =
+        withContext(Dispatchers.IO) {
+            val specs = listOf(
+                Triple("views", "most_viewed", "Most Viewed"),
+                Triple("likes", "top_rated", "Top Rated"),
+            )
+            val result = mutableListOf<HomeSection>()
+            for ((sort, id, title) in specs) {
+                try {
+                    val page = fetchBrowsePage(
+                        BrowseQuery(sort = sort, page = 1),
+                        forceRefresh = forceRefresh,
+                    )
+                    if (page.videos.isNotEmpty()) {
+                        result.add(HomeSection(id = id, title = title, items = page.videos))
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    DebugLog.log("NativeApi", "Optional home section $id failed: ${error.message}")
+                }
+            }
+            result
+        }
+
+    suspend fun fetchBrowseFilters(forceRefresh: Boolean = false): BrowseFilters =
+        withContext(Dispatchers.IO) {
+            val json = cachedJson(
+                key = "browse_filters",
+                ttlMs = CACHE_BROWSE_FILTERS_TTL_MS,
+                forceRefresh = forceRefresh,
+            ) {
+                NativeBridge.getBrowseFiltersJson()
+            }
+
+            val tags = mutableListOf<BrowseTag>()
+            val tagsJson = json.optJSONArray("tags") ?: JSONArray()
+            for (index in 0 until tagsJson.length()) {
+                val item = tagsJson.optJSONObject(index) ?: continue
+                val name = item.text("name")
+                val slug = item.text("slug")
+                if (name.isBlank() || slug.isBlank()) continue
+                tags.add(
+                    BrowseTag(
+                        name = name,
+                        slug = slug,
+                        imageUrl = item.text("image_url"),
+                        description = item.text("description"),
+                        videosCount = item.integer("videos_count"),
+                    )
+                )
+            }
+
+            val brands = mutableListOf<BrowseBrand>()
+            val brandsJson = json.optJSONArray("brands") ?: JSONArray()
+            for (index in 0 until brandsJson.length()) {
+                val item = brandsJson.optJSONObject(index) ?: continue
+                val name = item.text("name")
+                val slug = item.text("slug")
+                if (name.isBlank() || slug.isBlank()) continue
+                brands.add(
+                    BrowseBrand(
+                        name = name,
+                        slug = slug,
+                        logoUrl = item.text("logo_url"),
+                        videosCount = item.integer("videos_count"),
+                    )
+                )
+            }
+
+            val years = mutableListOf<Int>()
+            val yearsJson = json.optJSONArray("years") ?: JSONArray()
+            for (index in 0 until yearsJson.length()) {
+                val year = yearsJson.optInt(index, 0)
+                if (year > 0) years.add(year)
+            }
+
+            BrowseFilters(tags = tags, brands = brands, years = years)
+        }
+
+    suspend fun fetchBrowsePage(
+        query: BrowseQuery,
+        forceRefresh: Boolean = false,
+    ): BrowsePage = withContext(Dispatchers.IO) {
+        val normalizedPage = query.page.coerceAtLeast(1)
+        val url = browseUrl(query.copy(page = normalizedPage))
+        val cacheKey = "browse:${query.sort}|${query.tagSlug}|${query.brandSlug}|" +
+            "${query.year}|${query.query}|$normalizedPage"
+        val json = cachedJson(cacheKey, CACHE_BROWSE_TTL_MS, forceRefresh) {
+            NativeBridge.getBrowseJson(url)
+        }
+        BrowsePage(
+            heading = json.text("heading"),
+            page = json.integer("page").coerceAtLeast(1),
+            lastPage = json.integer("last_page").coerceAtLeast(1),
+            total = json.integer("total"),
+            nextUrl = json.text("next_url"),
+            videos = parseCards(json.optJSONArray("videos"), fallbackSeries = false),
+        )
+    }
+
+    private fun browseUrl(query: BrowseQuery): String {
+        val params = mutableListOf<String>()
+        if (query.sort.isNotBlank()) {
+            params.add("sort=${encodeParam(query.sort)}")
+        }
+        if (query.tagSlug.isNotBlank()) {
+            params.add("tags=${encodeParam(query.tagSlug)}")
+        }
+        if (query.brandSlug.isNotBlank()) {
+            params.add("brand=${encodeParam(query.brandSlug)}")
+        }
+        if (query.year > 0) {
+            params.add("year=${query.year}")
+        }
+        if (query.query.isNotBlank()) {
+            params.add("q=${encodeParam(query.query)}")
+        }
+        if (query.page > 1) {
+            params.add("page=${query.page}")
+        }
+        val suffix = if (params.isEmpty()) "" else "?" + params.joinToString("&")
+        return "https://hanime.moe/browse/videos$suffix"
+    }
+
+    private fun encodeParam(value: String): String =
+        URLEncoder.encode(value, Charsets.UTF_8.name())
 
     suspend fun search(query: String, forceRefresh: Boolean = false): List<MediaCard> =
         withContext(Dispatchers.IO) {
@@ -217,10 +368,14 @@ object NativeApi {
                     url = url,
                     title = title,
                     posterUrl = item.text("poster_url"),
+                    slug = item.text("slug"),
                     thumbnailUrl = item.text("thumbnail_url"),
                     brand = item.text("brand"),
                     views = item.text("views"),
                     year = item.text("year"),
+                    releaseDate = item.text("release_date"),
+                    seriesTitle = item.text("series_title"),
+                    episodeNumber = item.integer("episode_number"),
                     episodes = item.integer("episodes"),
                     duration = item.integer("duration"),
                     isSeries = fallbackSeries || item.flag("is_series"),

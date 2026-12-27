@@ -71,8 +71,8 @@ class ScrollMotionBlurState {
 fun rememberScrollMotionBlurState(): ScrollMotionBlurState = remember { ScrollMotionBlurState() }
 
 /**
- * Applies velocity-driven motion blur while a scrollable child is dragged.
- * The blur decays back to zero over 380ms with an ease-out curve.
+ * Tracks scroll velocity for a scrollable child. The container itself stays
+ * crisp; individual items opt into motion blur with [elementMotionBlur].
  */
 @Composable
 fun Modifier.scrollMotionBlur(state: ScrollMotionBlurState): Modifier {
@@ -97,13 +97,29 @@ fun Modifier.scrollMotionBlur(state: ScrollMotionBlurState): Modifier {
             }
         }
     }
-    val blurDp = (state.blurPx / density.density).dp
-    val blurred = if (strength > 0.01f && state.blurPx > 0.05f) {
-        Modifier.blur(radius = blurDp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+    return this.nestedScroll(connection)
+}
+
+/**
+ * Element-level motion blur driven by the shared scroll state. Apply this to
+ * individual cards, headers and rows instead of a whole screen container.
+ */
+@Composable
+fun Modifier.elementMotionBlur(
+    state: ScrollMotionBlurState,
+    maxBlurDp: Float = 12f,
+): Modifier {
+    val strength = LocalMotionBlurStrength.current.coerceIn(0f, 1f)
+    val density = LocalDensity.current
+    val radiusDp = (state.blurPx / density.density)
+        .coerceAtMost(maxBlurDp * strength)
+        .coerceAtLeast(0f)
+        .dp
+    return if (strength > 0.01f && radiusDp.value > 0.05f) {
+        blur(radius = radiusDp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
     } else {
-        Modifier
+        this
     }
-    return this.nestedScroll(connection).then(blurred)
 }
 
 @Composable

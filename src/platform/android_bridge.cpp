@@ -50,15 +50,29 @@ nlohmann::json error_payload(ScrapeError error) {
 nlohmann::json card_json(const hanimepp::VideoCard& card) {
     return {
         {"url", card.url},
+        {"slug", card.slug},
         {"title", card.title},
         {"poster_url", card.poster_url},
         {"thumbnail_url", card.thumbnail_url},
         {"brand", card.brand},
         {"views", card.views},
         {"year", card.year},
+        {"release_date", card.release_date},
+        {"series_title", card.series_title},
+        {"episode_number", card.episode_number},
         {"episodes", card.episodes},
         {"duration", card.duration},
         {"is_series", card.is_series},
+    };
+}
+
+nlohmann::json tag_json(const hanimepp::BrowseTag& tag) {
+    return {
+        {"name", tag.name},
+        {"slug", tag.slug},
+        {"image_url", tag.image_url},
+        {"description", tag.description},
+        {"videos_count", tag.videos_count},
     };
 }
 
@@ -144,6 +158,12 @@ Java_moe_hanimepp_NativeBridge_getHomeJson(JNIEnv* env, jobject /*thiz*/) {
 
     nlohmann::json sections_json = nlohmann::json::array();
     nlohmann::json release_items = nlohmann::json::array();
+    nlohmann::json tags_json = nlohmann::json::array();
+    if (auto tags = hanimepp::extract_home_tags(*html, hanimepp::kBaseUrl)) {
+        for (const auto& tag : *tags) {
+            tags_json.push_back(tag_json(tag));
+        }
+    }
     for (const auto& section : *sections) {
         nlohmann::json items = nlohmann::json::array();
         for (const auto& card : section.items) {
@@ -164,6 +184,7 @@ Java_moe_hanimepp_NativeBridge_getHomeJson(JNIEnv* env, jobject /*thiz*/) {
         {"ok", true},
         {"items", std::move(release_items)},
         {"sections", std::move(sections_json)},
+        {"tags", std::move(tags_json)},
     });
 }
 
@@ -247,5 +268,81 @@ Java_moe_hanimepp_NativeBridge_resolveStreamJson(
     return respond_json(env, {
         {"ok", true},
         {"stream", stream_json(*stream)},
+    });
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_moe_hanimepp_NativeBridge_getBrowseFiltersJson(JNIEnv* env, jobject /*thiz*/) {
+    const std::string url = hanimepp::resolve_url("/browse", hanimepp::kBaseUrl);
+    auto html = hanimepp::fetch_html(url);
+    if (!html) {
+        return respond_json(env, error_payload(html.error()));
+    }
+
+    auto filters = hanimepp::extract_browse_filters(*html, hanimepp::kBaseUrl);
+    if (!filters) {
+        return respond_json(env, error_payload(filters.error()));
+    }
+
+    nlohmann::json tags = nlohmann::json::array();
+    for (const auto& tag : filters->tags) {
+        tags.push_back(tag_json(tag));
+    }
+    nlohmann::json brands = nlohmann::json::array();
+    for (const auto& brand : filters->brands) {
+        brands.push_back({
+            {"name", brand.name},
+            {"slug", brand.slug},
+            {"logo_url", brand.logo_url},
+            {"videos_count", brand.videos_count},
+        });
+    }
+    nlohmann::json years = nlohmann::json::array();
+    for (const int year : filters->years) {
+        years.push_back(year);
+    }
+
+    return respond_json(env, {
+        {"ok", true},
+        {"tags", std::move(tags)},
+        {"brands", std::move(brands)},
+        {"years", std::move(years)},
+    });
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_moe_hanimepp_NativeBridge_getBrowseJson(
+    JNIEnv* env,
+    jobject /*thiz*/,
+    jstring jurl
+) {
+    const std::string url = jstring_to_utf8(env, jurl);
+    if (url.empty()) {
+        return respond_json(env, error_payload(ScrapeError::ParseFailed));
+    }
+
+    auto html = hanimepp::fetch_html(url);
+    if (!html) {
+        return respond_json(env, error_payload(html.error()));
+    }
+
+    auto page = hanimepp::extract_browse_page(*html, url);
+    if (!page) {
+        return respond_json(env, error_payload(page.error()));
+    }
+
+    nlohmann::json videos = nlohmann::json::array();
+    for (const auto& card : page->videos) {
+        videos.push_back(card_json(card));
+    }
+
+    return respond_json(env, {
+        {"ok", true},
+        {"heading", page->heading},
+        {"page", page->page},
+        {"last_page", page->last_page},
+        {"total", page->total},
+        {"next_url", page->next_url},
+        {"videos", std::move(videos)},
     });
 }

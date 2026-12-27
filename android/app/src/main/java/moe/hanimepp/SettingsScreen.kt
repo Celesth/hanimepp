@@ -1,5 +1,6 @@
 package moe.hanimepp
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,6 +50,8 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     preferredQualityIndex: Int,
     onPreferredQualityChanged: (Int) -> Unit,
+    subtitleSettings: SubtitleSettings,
+    onSubtitleSettingsChanged: (SubtitleSettings) -> Unit,
     motionBlurStrength: Float,
     onMotionBlurStrengthChanged: (Float) -> Unit,
     debugLogsEnabled: Boolean,
@@ -87,7 +90,7 @@ fun SettingsScreen(
         Spacer(Modifier.height(20.dp))
         IosSectionHeader("Playback")
         Spacer(Modifier.height(8.dp))
-        GroupedCard {
+        GroupedCard(modifier = Modifier.elementMotionBlur(motionBlur)) {
             Column(Modifier.padding(16.dp)) {
                 Text(
                     text = "Preferred quality",
@@ -116,9 +119,163 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(20.dp))
+        IosSectionHeader("Subtitles")
+        Spacer(Modifier.height(8.dp))
+        GroupedCard(modifier = Modifier.elementMotionBlur(motionBlur)) {
+            Column(Modifier.padding(16.dp)) {
+                Text(
+                    text = "Subtitle appearance",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Adjust size, color, background opacity, edge style and vertical position for subtitles during playback.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Text size",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "${subtitleSettings.textSizeSp.roundToInt()} sp",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                Slider(
+                    value = subtitleSettings.textSizeSp.coerceIn(12f, 44f),
+                    onValueChange = {
+                        onSubtitleSettingsChanged(subtitleSettings.copy(textSizeSp = it))
+                    },
+                    valueRange = 12f..44f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.onBackground,
+                        activeTrackColor = MaterialTheme.colorScheme.onBackground,
+                        inactiveTrackColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.24f),
+                    ),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Background opacity",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "${(subtitleSettings.backgroundOpacity.coerceIn(0f, 1f) * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                Slider(
+                    value = subtitleSettings.backgroundOpacity.coerceIn(0f, 1f),
+                    onValueChange = {
+                        onSubtitleSettingsChanged(subtitleSettings.copy(backgroundOpacity = it))
+                    },
+                    valueRange = 0f..1f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.onBackground,
+                        activeTrackColor = MaterialTheme.colorScheme.onBackground,
+                        inactiveTrackColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.24f),
+                    ),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Bottom position",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "${(subtitleSettings.bottomPaddingFraction.coerceIn(0f, 0.4f) * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                Slider(
+                    value = subtitleSettings.bottomPaddingFraction.coerceIn(0f, 0.4f),
+                    onValueChange = {
+                        onSubtitleSettingsChanged(subtitleSettings.copy(bottomPaddingFraction = it))
+                    },
+                    valueRange = 0f..0.4f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.onBackground,
+                        activeTrackColor = MaterialTheme.colorScheme.onBackground,
+                        inactiveTrackColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.24f),
+                    ),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Text color",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    subtitleColorOptions.forEach { option ->
+                        ChoiceChip(
+                            label = option.label,
+                            selected = subtitleSettings.textColor == option.color,
+                            onClick = {
+                                onSubtitleSettingsChanged(
+                                    subtitleSettings.copy(textColor = option.color)
+                                )
+                            },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Edge style",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SubtitleEdgeStyle.entries.forEach { style ->
+                        ChoiceChip(
+                            label = style.label,
+                            selected = subtitleSettings.edgeStyle == style,
+                            onClick = {
+                                onSubtitleSettingsChanged(
+                                    subtitleSettings.copy(edgeStyle = style)
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
         IosSectionHeader("Motion & Animation")
         Spacer(Modifier.height(8.dp))
-        GroupedCard {
+        GroupedCard(modifier = Modifier.elementMotionBlur(motionBlur)) {
             Column(Modifier.padding(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -165,7 +322,7 @@ fun SettingsScreen(
         Spacer(Modifier.height(20.dp))
         IosSectionHeader("Storage & Network")
         Spacer(Modifier.height(8.dp))
-        GroupedCard {
+        GroupedCard(modifier = Modifier.elementMotionBlur(motionBlur)) {
             Column(Modifier.padding(16.dp)) {
                 Text(
                     text = "Cached pages, images and streams",
@@ -253,7 +410,7 @@ fun SettingsScreen(
         Spacer(Modifier.height(20.dp))
         IosSectionHeader("Custom Headers")
         Spacer(Modifier.height(8.dp))
-        GroupedCard {
+        GroupedCard(modifier = Modifier.elementMotionBlur(motionBlur)) {
             Column(Modifier.padding(16.dp)) {
                 Text(
                     text = "Headers sent with requests",
@@ -310,7 +467,7 @@ fun SettingsScreen(
         Spacer(Modifier.height(20.dp))
         IosSectionHeader("Debug")
         Spacer(Modifier.height(8.dp))
-        GroupedCard {
+        GroupedCard(modifier = Modifier.elementMotionBlur(motionBlur)) {
             Column(Modifier.padding(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -360,7 +517,7 @@ fun SettingsScreen(
         Spacer(Modifier.height(20.dp))
         IosSectionHeader("About")
         Spacer(Modifier.height(8.dp))
-        GroupedCard {
+        GroupedCard(modifier = Modifier.elementMotionBlur(motionBlur)) {
             Column(Modifier.padding(16.dp)) {
                 Text(
                     text = "hanimepp ${BuildConfig.VERSION_NAME}",
@@ -375,7 +532,7 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "Requests are rate limited to one at a time, retried with backoff, and capped at 8 MiB.",
+                    text = "Requests are rate limited to one at a time, retried with backoff, and capped at 8 MiB. Upcoming release dates are stored locally and reminders are checked against the device date without daily network requests.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

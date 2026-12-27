@@ -40,19 +40,28 @@ import moe.hanimepp.ui.components.PillNavItem
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ReleaseScheduler.rescheduleAll(this)
         setContent {
             HanimeppTheme {
                 HanimeppApp()
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        ReleaseScheduler.checkDue(this)
+    }
 }
 
 private sealed interface AppDestination {
     data class Tabs(val tab: String) : AppDestination
     data class Series(val card: MediaCard) : AppDestination
+    data class Browse(val initialTag: String) : AppDestination
     data class Player(val request: PlaybackRequest) : AppDestination
 }
+
+private data class BrowseRequest(val initialTag: String)
 
 private fun sameUrl(a: String, b: String): Boolean = a.trimEnd('/') == b.trimEnd('/')
 
@@ -64,6 +73,8 @@ fun HanimeppApp() {
     }
     val historyStore = remember { WatchHistoryStore(context) }
     val libraryStore = remember { LibraryStore(context) }
+    val upcomingStore = remember { UpcomingStore(context) }
+    val subtitleStore = remember { SubtitleSettingsStore(context) }
     var preferredQuality by rememberSaveable {
         mutableIntStateOf(preferences.getInt("quality_index", 0))
     }
@@ -73,25 +84,47 @@ fun HanimeppApp() {
     var debugLogsEnabled by rememberSaveable {
         mutableStateOf(preferences.getBoolean("debug_logs", false))
     }
+    var subtitleSettings by remember { mutableStateOf(subtitleStore.load()) }
     var currentTab by rememberSaveable { mutableStateOf("home") }
     var selectedSeries by remember { mutableStateOf<MediaCard?>(null) }
+    var browseRequest by remember { mutableStateOf<BrowseRequest?>(null) }
     var playbackRequest by remember { mutableStateOf<PlaybackRequest?>(null) }
     var history by remember { mutableStateOf(historyStore.load()) }
     var favorites by remember { mutableStateOf(libraryStore.loadFavorites()) }
+    var watched by remember { mutableStateOf(libraryStore.loadWatched()) }
     var clips by remember { mutableStateOf(libraryStore.loadClips()) }
+    var upcomingReleases by remember { mutableStateOf(upcomingStore.load()) }
 
     val refreshHistory = {
         history = historyStore.load()
     }
     val refreshLibrary = {
         favorites = libraryStore.loadFavorites()
+        watched = libraryStore.loadWatched()
         clips = libraryStore.loadClips()
+    }
+
+    val notifiedReleaseKeys = remember(upcomingReleases) {
+        upcomingReleases.filter { it.notify }.map { it.key }.toSet()
     }
 
     val startPlayback: (PlaybackRequest) -> Unit = { request ->
         historyStore.touch(request)
+        val episodeIndex = (request.episode.number.coerceAtLeast(1) - 1)
+        libraryStore.markWatched(
+            seriesUrl = request.series.url.ifBlank { request.episode.url },
+            title = request.series.title.ifBlank { request.episode.title },
+            posterUrl = request.series.coverUrl.ifBlank { request.episode.posterUrl },
+            episodeTitle = episodeTitle(request.episode, episodeIndex),
+        )
         refreshHistory()
+        refreshLibrary()
         playbackRequest = request
+    }
+
+    val updateSubtitleSettings: (SubtitleSettings) -> Unit = { updated ->
+        subtitleSettings = updated
+        subtitleStore.save(updated)
     }
 
     BackHandler(enabled = playbackRequest != null) {
@@ -101,10 +134,14 @@ fun HanimeppApp() {
     BackHandler(enabled = playbackRequest == null && selectedSeries != null) {
         selectedSeries = null
     }
+    BackHandler(enabled = playbackRequest == null && selectedSeries == null && browseRequest != null) {
+        browseRequest = null
+    }
 
     val destination = when {
         playbackRequest != null -> AppDestination.Player(playbackRequest!!)
         selectedSeries != null -> AppDestination.Series(selectedSeries!!)
+        browseRequest != null -> AppDestination.Browse(browseRequest!!.initialTag)
         else -> AppDestination.Tabs(currentTab)
     }
 
@@ -193,6 +230,8 @@ fun HanimeppApp() {
                                 )
                                 refreshLibrary()
                             },
+                            subtitleSettings = subtitleSettings,
+                            onSubtitleSettingsChanged = updateSubtitleSettings,
                             onQualityChanged = { index ->
                                 preferredQuality = index
                                 preferences.edit().putInt("quality_index", index).apply()
@@ -229,6 +268,14 @@ fun HanimeppApp() {
                         )
                     }
 
+                    is AppDestination.Browse -> {
+                        BrowseScreen(
+                            initialTag = target.initialTag,
+                            onBack = { browseRequest = null },
+                            onMediaClick = { card -> selectedSeries = card },
+                        )
+                    }
+
                     is AppDestination.Tabs -> {
                         val tab = if (target.tab == "videos") "home" else target.tab
                         Box(modifier = Modifier.fillMaxSize()) {
@@ -243,12 +290,16 @@ fun HanimeppApp() {
                                     "library" -> LibraryScreen(
                                         favorites = favorites,
                                         history = history,
+                                        watched = watched,
                                         clips = clips,
                                         onFavoriteClick = { favorite ->
                                             selectedSeries = favorite.toMediaCard()
                                         },
                                         onContinueWatching = { entry ->
                                             startPlayback(entry.toPlaybackRequest())
+                                        },
+                                        onWatchedClick = { entry ->
+                                            selectedSeries = entry.toMediaCard()
                                         },
                                         onClipClick = { clip ->
                                             startPlayback(clip.toPlaybackRequest())
@@ -261,6 +312,10 @@ fun HanimeppApp() {
                                             libraryStore.removeFavorite(favorite.seriesUrl)
                                             refreshLibrary()
                                         },
+                                        onRemoveWatched = { entry ->
+                                            libraryStore.removeWatched(entry.seriesUrl)
+                                            refreshLibrary()
+                                        },
                                     )
 
                                     "settings" -> SettingsScreen(
@@ -269,6 +324,8 @@ fun HanimeppApp() {
                                             preferredQuality = index
                                             preferences.edit().putInt("quality_index", index).apply()
                                         },
+                                        subtitleSettings = subtitleSettings,
+                                        onSubtitleSettingsChanged = updateSubtitleSettings,
                                         motionBlurStrength = motionBlurStrength,
                                         onMotionBlurStrengthChanged = { strength ->
                                             motionBlurStrength = strength
@@ -288,12 +345,35 @@ fun HanimeppApp() {
 
                                     else -> VideosScreen(
                                         history = history,
+                                        notifiedReleaseKeys = notifiedReleaseKeys,
                                         onContinueWatching = { entry ->
                                             startPlayback(entry.toPlaybackRequest())
                                         },
                                         onSeriesClick = { card -> selectedSeries = card },
                                         onPlayVideo = { card ->
                                             startPlayback(card.toPlaybackRequest())
+                                        },
+                                        onToggleReleaseNotify = { card, enabled ->
+                                            val updated = upcomingStore.setNotify(card, enabled)
+                                            upcomingReleases = updated
+                                            val release = updated.firstOrNull {
+                                                it.key == card.upcomingKey()
+                                            }
+                                            if (enabled && release != null &&
+                                                ReleaseScheduler.hasNotificationPermission(context)
+                                            ) {
+                                                ReleaseScheduler.schedule(context, release)
+                                            } else {
+                                                ReleaseScheduler.cancel(context, card.upcomingKey())
+                                            }
+                                        },
+                                        onUpcomingLoaded = { cards ->
+                                            val synced = upcomingStore.syncFromCards(cards)
+                                            upcomingReleases = synced
+                                            ReleaseScheduler.rescheduleAll(context, synced)
+                                        },
+                                        onOpenBrowse = { tagSlug ->
+                                            browseRequest = BrowseRequest(tagSlug.orEmpty())
                                         },
                                     )
                                 }

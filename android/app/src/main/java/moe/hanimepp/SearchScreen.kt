@@ -136,7 +136,10 @@ fun SearchScreen(onMediaClick: (MediaCard) -> Unit) {
                         .fillMaxSize()
                         .padding(horizontal = 16.dp),
                 ) {
-                    LoadingCard("Search hanime.moe for a title, keyword or content URL.")
+                    LoadingCard(
+                        text = "Search hanime.moe for a title, keyword or content URL.",
+                        modifier = Modifier.elementMotionBlur(motionBlur),
+                    )
                 }
 
                 LoadState.Loading -> Column(
@@ -144,7 +147,10 @@ fun SearchScreen(onMediaClick: (MediaCard) -> Unit) {
                         .fillMaxSize()
                         .padding(horizontal = 16.dp),
                 ) {
-                    LoadingCard("Searching for \"$lastQuery\"…")
+                    LoadingCard(
+                        text = "Searching for \"$lastQuery\"…",
+                        modifier = Modifier.elementMotionBlur(motionBlur),
+                    )
                 }
 
                 is LoadState.Error -> Column(
@@ -155,6 +161,7 @@ fun SearchScreen(onMediaClick: (MediaCard) -> Unit) {
                     MessageCard(
                         title = "Search failed",
                         message = current.message,
+                        modifier = Modifier.elementMotionBlur(motionBlur),
                         actionText = "Try again",
                         onAction = submit,
                     )
@@ -171,6 +178,7 @@ fun SearchScreen(onMediaClick: (MediaCard) -> Unit) {
                             MessageCard(
                                 title = "No matches",
                                 message = "Nothing matched \"$lastQuery\". Try a different title or keyword.",
+                                modifier = Modifier.elementMotionBlur(motionBlur),
                             )
                         }
                     } else {
@@ -188,6 +196,7 @@ fun SearchScreen(onMediaClick: (MediaCard) -> Unit) {
                             item(span = { GridItemSpan(maxLineSpan) }) {
                                 IosSectionHeader(
                                     text = "Results for \"$lastQuery\" (${results.size})",
+                                    modifier = Modifier.elementMotionBlur(motionBlur),
                                 )
                             }
                             items(results, key = { it.url }) { card ->
@@ -197,7 +206,9 @@ fun SearchScreen(onMediaClick: (MediaCard) -> Unit) {
                                         isSeries = true,
                                     ),
                                     onClick = { onMediaClick(card) },
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .elementMotionBlur(motionBlur),
                                 )
                             }
                         }

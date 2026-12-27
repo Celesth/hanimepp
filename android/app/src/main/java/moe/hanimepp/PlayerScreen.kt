@@ -6,7 +6,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
+import android.graphics.Typeface
 import android.net.Uri
+import android.util.TypedValue
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -16,6 +18,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -41,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,10 +63,12 @@ import androidx.media3.common.Tracks
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlin.math.roundToInt
 import moe.hanimepp.ui.components.IosButton
 import moe.hanimepp.ui.components.IosButtonStyle
 import moe.hanimepp.ui.components.IosSectionHeader
@@ -75,6 +81,8 @@ fun PlayerScreen(
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     onAddClip: (Long, Long) -> Unit,
+    subtitleSettings: SubtitleSettings,
+    onSubtitleSettingsChanged: (SubtitleSettings) -> Unit,
     onQualityChanged: (Int) -> Unit,
     onProgress: (Long, Long) -> Unit,
     onBack: () -> Unit,
@@ -180,6 +188,8 @@ fun PlayerScreen(
                 isFavorite = isFavorite,
                 onToggleFavorite = onToggleFavorite,
                 onAddClip = onAddClip,
+                subtitleSettings = subtitleSettings,
+                onSubtitleSettingsChanged = onSubtitleSettingsChanged,
                 onQualityChanged = onQualityChanged,
                 onProgress = onProgress,
                 onBack = onBack,
@@ -212,6 +222,8 @@ private fun PlayerContent(
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     onAddClip: (Long, Long) -> Unit,
+    subtitleSettings: SubtitleSettings,
+    onSubtitleSettingsChanged: (SubtitleSettings) -> Unit,
     onQualityChanged: (Int) -> Unit,
     onProgress: (Long, Long) -> Unit,
     onBack: () -> Unit,
@@ -237,8 +249,9 @@ private fun PlayerContent(
     var showMenu by remember { mutableStateOf(false) }
     var scrubPosition by remember { mutableStateOf<Float?>(null) }
     var clipNotice by remember { mutableStateOf<String?>(null) }
+    var skipNotice by remember { mutableStateOf<String?>(null) }
     val currentOnProgress by rememberUpdatedState(onProgress)
-    val tapSource = remember { MutableInteractionSource() }
+    val currentShowMenu by rememberUpdatedState(showMenu)
 
     val exoPlayer = remember(stream) {
         val requestHeaders: Map<String, String> = NativeBridge.requestHeaders(
@@ -348,6 +361,13 @@ private fun PlayerContent(
         }
     }
 
+    LaunchedEffect(skipNotice) {
+        if (skipNotice != null) {
+            delay(750L)
+            skipNotice = null
+        }
+    }
+
     val bumpControls: () -> Unit = {
         controlsVisible = true
         controlsToken++
@@ -374,6 +394,7 @@ private fun PlayerContent(
             },
             update = { view ->
                 view.player = exoPlayer
+                applySubtitleAppearance(view, subtitleSettings)
             },
             onRelease = { view ->
                 view.player = null
@@ -381,23 +402,68 @@ private fun PlayerContent(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Tapping the video toggles the overlay controls.
+        // Single tap toggles overlay controls; double tap on the left/right
+        // side seeks backward/forward by five seconds.
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .clickable(
-                    interactionSource = tapSource,
-                    indication = null,
-                ) {
-                    if (showMenu) {
-                        showMenu = false
-                        controlsVisible = true
-                    } else {
-                        controlsVisible = !controlsVisible
-                    }
-                    controlsToken++
+                .pointerInput(exoPlayer) {
+                    detectTapGestures(
+                        onTap = {
+                            if (currentShowMenu) {
+                                showMenu = false
+                                controlsVisible = true
+                            } else {
+                                controlsVisible = !controlsVisible
+                            }
+                            controlsToken++
+                        },
+                        onDoubleTap = { offset ->
+                            val step = 5_000L
+                            val duration = exoPlayer.duration
+                            if (offset.x < size.width / 2f) {
+                                val target = (exoPlayer.currentPosition - step).coerceAtLeast(0L)
+                                exoPlayer.seekTo(target)
+                                positionMs = target
+                                skipNotice = "-5s"
+                            } else {
+                                val current = exoPlayer.currentPosition.coerceAtLeast(0L)
+                                val target = if (duration > 0L) {
+                                    (current + step).coerceAtMost(duration)
+                                } else {
+                                    current + step
+                                }
+                                exoPlayer.seekTo(target)
+                                positionMs = target
+                                skipNotice = "+5s"
+                            }
+                            controlsVisible = true
+                            controlsToken++
+                        },
+                    )
                 },
         )
+
+        skipNotice?.let { notice ->
+            Box(
+                modifier = Modifier
+                    .align(
+                        if (notice.startsWith("-")) Alignment.CenterStart
+                        else Alignment.CenterEnd
+                    )
+                    .padding(horizontal = 36.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    text = notice,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                )
+            }
+        }
 
         AnimatedVisibility(
             visible = controlsVisible,
@@ -736,9 +802,69 @@ private fun PlayerContent(
                     }
                 }
 
+                if (stream.subtitles.isNotEmpty()) {
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Subtitle size",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "${subtitleSettings.textSizeSp.roundToInt()} sp",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.72f),
+                        )
+                    }
+                    Slider(
+                        value = subtitleSettings.textSizeSp.coerceIn(12f, 44f),
+                        onValueChange = {
+                            onSubtitleSettingsChanged(subtitleSettings.copy(textSizeSp = it))
+                        },
+                        valueRange = 12f..44f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = Color.White,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.30f),
+                        ),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Subtitle background",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "${(subtitleSettings.backgroundOpacity.coerceIn(0f, 1f) * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.72f),
+                        )
+                    }
+                    Slider(
+                        value = subtitleSettings.backgroundOpacity.coerceIn(0f, 1f),
+                        onValueChange = {
+                            onSubtitleSettingsChanged(subtitleSettings.copy(backgroundOpacity = it))
+                        },
+                        valueRange = 0f..1f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = Color.White,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.30f),
+                        ),
+                    )
+                }
+
                 Spacer(Modifier.height(18.dp))
                 Text(
-                    text = "Quality changes restart the stream at the current position. Subtitles are downloaded from hanime.moe.",
+                    text = "Quality changes restart the stream at the current position. Double-tap the left or right side of the video to skip 5 seconds. Subtitles are downloaded from hanime.moe.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -989,6 +1115,28 @@ private fun qualitySummary(
         else ->
             "Requested ${option.label}; best available is ${sourceHeight}p · server variants: $variants"
     }
+}
+
+private fun applySubtitleAppearance(view: PlayerView, settings: SubtitleSettings) {
+    val subtitleView = view.subtitleView ?: return
+    val edgeType = when (settings.edgeStyle) {
+        SubtitleEdgeStyle.Outline -> CaptionStyleCompat.EDGE_TYPE_OUTLINE
+        SubtitleEdgeStyle.Shadow -> CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW
+        SubtitleEdgeStyle.None -> CaptionStyleCompat.EDGE_TYPE_NONE
+    }
+    val style = CaptionStyleCompat(
+        settings.textColor,
+        settings.backgroundColor,
+        android.graphics.Color.TRANSPARENT,
+        edgeType,
+        android.graphics.Color.BLACK,
+        Typeface.DEFAULT_BOLD,
+    )
+    subtitleView.setApplyEmbeddedStyles(false)
+    subtitleView.setApplyEmbeddedFontSizes(false)
+    subtitleView.setStyle(style)
+    subtitleView.setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, settings.textSizeSp)
+    subtitleView.setBottomPaddingFraction(settings.bottomPaddingFraction)
 }
 
 private fun defaultSubtitleIndex(subtitles: List<SubtitleTrack>): Int {

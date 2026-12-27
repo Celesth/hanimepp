@@ -5,6 +5,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+
 namespace hanimepp {
 namespace {
 
@@ -27,14 +29,26 @@ std::string brand_name(const nlohmann::json& entry) {
 VideoCard parse_card(const nlohmann::json& entry, std::string_view base_url, bool series) {
     VideoCard card;
     card.is_series = series;
+    card.slug = json_text(entry, "slug");
 
     std::string url = json_text(entry, "url");
     if (url.empty()) {
-        const std::string slug = json_text(entry, "slug");
-        if (slug.empty()) {
-            return {};
+        // Upcoming episode entries point at their parent series so the details
+        // screen can show every sibling episode and the selected one.
+        if (const auto series_it = entry.find("series");
+            series_it != entry.end() && series_it->is_object()) {
+            const std::string series_slug = json_text(*series_it, "slug");
+            if (!series_slug.empty()) {
+                url = "/series/" + series_slug;
+                card.series_title = json_text(*series_it, "title");
+            }
         }
-        url = (series ? "/series/" : "/videos/") + slug;
+        if (url.empty()) {
+            if (card.slug.empty()) {
+                return {};
+            }
+            url = (series ? "/series/" : "/videos/") + card.slug;
+        }
     }
     card.url = resolve_url(url, base_url);
 
@@ -59,6 +73,20 @@ VideoCard parse_card(const nlohmann::json& entry, std::string_view base_url, boo
         card.thumbnail_url = resolve_url(thumbnail, base_url);
     }
 
+    std::string released = json_text(entry, "released_at");
+    if (released.empty()) {
+        released = json_text(entry, "published_at");
+    }
+    if (released.empty()) {
+        released = json_text(entry, "release_date");
+    }
+    if (released.size() >= 10) {
+        card.release_date = released.substr(0, 10);
+    } else {
+        card.release_date = released;
+    }
+
+    card.episode_number = json_int(entry, "number");
     card.brand = brand_name(entry);
     card.views = json_text(entry, "views_human");
     card.year = json_text(entry, "year");
@@ -339,7 +367,7 @@ std::expected<std::vector<HomeSection>, ScrapeError> extract_home_sections(
         {"releases", "releases", "New Releases", true},
         {"trending", "trending", "Trending Now", false},
         {"recent", "recent", "Recently Added", false},
-        {"upcoming", "upcoming", "Upcoming", false},
+        {"upcoming", "upcoming", "Upcoming Releases", true},
     };
 
     std::vector<HomeSection> sections;
@@ -367,6 +395,57 @@ std::expected<std::vector<HomeSection>, ScrapeError> extract_home_sections(
         }
     }
     return sections;
+}
+
+std::expected<std::vector<BrowseTag>, ScrapeError> extract_home_tags(
+    std::string_view html,
+    std::string_view base_url
+) {
+    auto data = parse_page_data(html);
+    if (!data) {
+        return std::unexpected(data.error());
+    }
+    const auto props_it = data->find("props");
+    if (props_it == data->end() || !props_it->is_object()) {
+        return std::unexpected(ScrapeError::ParseFailed);
+    }
+    const auto& props = *props_it;
+
+    const nlohmann::json* tags = nullptr;
+    for (const char* key : {"tags", "navTags"}) {
+        const auto it = props.find(key);
+        if (it != props.end() && it->is_array()) {
+            tags = &*it;
+            break;
+        }
+    }
+    if (tags == nullptr) {
+        return std::unexpected(ScrapeError::ParseFailed);
+    }
+
+    std::vector<BrowseTag> result;
+    for (const auto& item : *tags) {
+        if (!item.is_object()) {
+            continue;
+        }
+        BrowseTag tag;
+        tag.name = json_text(item, "name");
+        tag.slug = json_text(item, "slug");
+        if (tag.name.empty() || tag.slug.empty()) {
+            continue;
+        }
+        tag.description = json_text(item, "description");
+        tag.videos_count = json_int(item, "videos_count");
+        const std::string image = json_text(item, "image");
+        if (!image.empty()) {
+            tag.image_url = resolve_url(image, base_url);
+        }
+        result.push_back(std::move(tag));
+    }
+    if (result.empty()) {
+        return std::unexpected(ScrapeError::ParseFailed);
+    }
+    return result;
 }
 
 std::expected<std::vector<VideoCard>, ScrapeError> extract_search_cards(
@@ -398,6 +477,124 @@ std::expected<std::vector<VideoCard>, ScrapeError> extract_search_cards(
         cards.push_back(std::move(card));
     }
     return cards;
+}
+
+std::expected<BrowseFilters, ScrapeError> extract_browse_filters(
+    std::string_view html,
+    std::string_view base_url
+) {
+    auto data = parse_page_data(html);
+    if (!data) {
+        return std::unexpected(data.error());
+    }
+    const auto props_it = data->find("props");
+    if (props_it == data->end() || !props_it->is_object()) {
+        return std::unexpected(ScrapeError::ParseFailed);
+    }
+    const auto& props = *props_it;
+
+    BrowseFilters filters;
+
+    if (const auto tags_it = props.find("tags");
+        tags_it != props.end() && tags_it->is_array()) {
+        for (const auto& item : *tags_it) {
+            if (!item.is_object()) {
+                continue;
+            }
+            BrowseTag tag;
+            tag.name = json_text(item, "name");
+            tag.slug = json_text(item, "slug");
+            if (tag.name.empty() || tag.slug.empty()) {
+                continue;
+            }
+            tag.description = json_text(item, "description");
+            tag.videos_count = json_int(item, "videos_count");
+            const std::string image = json_text(item, "image");
+            if (!image.empty()) {
+                tag.image_url = resolve_url(image, base_url);
+            }
+            filters.tags.push_back(std::move(tag));
+        }
+    }
+
+    if (const auto brands_it = props.find("brands");
+        brands_it != props.end() && brands_it->is_array()) {
+        for (const auto& item : *brands_it) {
+            if (!item.is_object()) {
+                continue;
+            }
+            BrowseBrand brand;
+            brand.name = json_text(item, "name");
+            brand.slug = json_text(item, "slug");
+            if (brand.name.empty() || brand.slug.empty()) {
+                continue;
+            }
+            brand.videos_count = json_int(item, "videos_count");
+            const std::string logo = json_text(item, "logo");
+            if (!logo.empty()) {
+                brand.logo_url = resolve_url(logo, base_url);
+            }
+            filters.brands.push_back(std::move(brand));
+        }
+    }
+
+    if (const auto years_it = props.find("years");
+        years_it != props.end() && years_it->is_array()) {
+        for (const auto& item : *years_it) {
+            if (!item.is_object()) {
+                continue;
+            }
+            const int year = json_int(item, "year");
+            if (year > 0) {
+                filters.years.push_back(year);
+            }
+        }
+    }
+
+    if (filters.tags.empty() && filters.brands.empty() && filters.years.empty()) {
+        return std::unexpected(ScrapeError::ParseFailed);
+    }
+    return filters;
+}
+
+std::expected<BrowsePage, ScrapeError> extract_browse_page(
+    std::string_view html,
+    std::string_view base_url
+) {
+    auto data = parse_page_data(html);
+    if (!data) {
+        return std::unexpected(data.error());
+    }
+    const auto props_it = data->find("props");
+    if (props_it == data->end() || !props_it->is_object()) {
+        return std::unexpected(ScrapeError::ParseFailed);
+    }
+    const auto& props = *props_it;
+
+    BrowsePage page;
+    page.heading = json_text(props, "heading");
+    const auto videos_it = props.find("videos");
+    if (videos_it == props.end() || !videos_it->is_array()) {
+        return std::unexpected(ScrapeError::ParseFailed);
+    }
+    for (const auto& entry : *videos_it) {
+        if (!entry.is_object()) {
+            continue;
+        }
+        auto card = parse_card(entry, base_url, false);
+        if (card.url.empty() || card.title.empty()) {
+            continue;
+        }
+        page.videos.push_back(std::move(card));
+    }
+    if (const auto meta_it = props.find("meta");
+        meta_it != props.end() && meta_it->is_object()) {
+        page.page = std::max(1, json_int(*meta_it, "current_page"));
+        page.last_page = std::max(1, json_int(*meta_it, "last_page"));
+        page.total = std::max(0, json_int(*meta_it, "total"));
+        page.next_url = json_text(*meta_it, "next");
+    }
+    return page;
 }
 
 } // namespace hanimepp

@@ -5,7 +5,7 @@
 // Keep in sync with the repository root VERSION file. CMake overrides this
 // from VERSION when building the Linux binary.
 #ifndef HANIMEPP_VERSION
-#define HANIMEPP_VERSION "0.3.0"
+#define HANIMEPP_VERSION "0.4.0"
 #endif
 
 namespace hanimepp {

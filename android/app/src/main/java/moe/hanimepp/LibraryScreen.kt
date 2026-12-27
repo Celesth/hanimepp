@@ -52,12 +52,15 @@ private sealed interface DownloadState {
 fun LibraryScreen(
     favorites: List<FavoriteSeries>,
     history: List<WatchEntry>,
+    watched: List<WatchedSeries>,
     clips: List<TimestampClip>,
     onFavoriteClick: (FavoriteSeries) -> Unit,
     onContinueWatching: (WatchEntry) -> Unit,
+    onWatchedClick: (WatchedSeries) -> Unit,
     onClipClick: (TimestampClip) -> Unit,
     onRemoveClip: (TimestampClip) -> Unit,
     onRemoveFavorite: (FavoriteSeries) -> Unit,
+    onRemoveWatched: (WatchedSeries) -> Unit,
 ) {
     val motionBlur = rememberScrollMotionBlurState()
 
@@ -77,13 +80,14 @@ fun LibraryScreen(
         item(key = "library-title") {
             IosLargeTitle(
                 title = "Your library",
-                subtitle = "Favorites, Continue Watching and timestamped clips",
+                subtitle = "Favorites, Continue Watching, Watched and timestamped clips",
             )
         }
 
         item(key = "favorites-header") {
             IosSectionHeader(
                 text = "Favorites",
+                modifier = Modifier.elementMotionBlur(motionBlur),
                 trailing = { CountLabel(favorites.size) },
             )
         }
@@ -92,6 +96,7 @@ fun LibraryScreen(
                 MessageCard(
                     title = "No favorites yet",
                     message = "Open a series and tap Add to Your library to keep it here.",
+                    modifier = Modifier.elementMotionBlur(motionBlur),
                 )
             }
         } else {
@@ -101,7 +106,10 @@ fun LibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(favorites, key = { it.seriesUrl }) { favorite ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            modifier = Modifier.elementMotionBlur(motionBlur),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
                             PortraitSeriesCard(
                                 card = favorite.toMediaCard(),
                                 onClick = { onFavoriteClick(favorite) },
@@ -121,6 +129,7 @@ fun LibraryScreen(
         item(key = "continue-header") {
             IosSectionHeader(
                 text = "Continue Watching",
+                modifier = Modifier.elementMotionBlur(motionBlur),
                 trailing = { CountLabel(history.size) },
             )
         }
@@ -129,6 +138,7 @@ fun LibraryScreen(
                 MessageCard(
                     title = "Nothing in progress",
                     message = "Start any episode and your place will show up here as well.",
+                    modifier = Modifier.elementMotionBlur(motionBlur),
                 )
             }
         } else {
@@ -141,7 +151,63 @@ fun LibraryScreen(
                         ContinueWatchingCard(
                             entry = entry,
                             onClick = { onContinueWatching(entry) },
+                            modifier = Modifier.elementMotionBlur(motionBlur),
                         )
+                    }
+                }
+            }
+        }
+
+        item(key = "watched-header") {
+            IosSectionHeader(
+                text = "Watched",
+                modifier = Modifier.elementMotionBlur(motionBlur),
+                trailing = { CountLabel(watched.size) },
+            )
+        }
+        if (watched.isEmpty()) {
+            item(key = "watched-empty") {
+                MessageCard(
+                    title = "No watched series yet",
+                    message = "Series you start watching stay here permanently until you remove them.",
+                    modifier = Modifier.elementMotionBlur(motionBlur),
+                )
+            }
+        } else {
+            item(key = "watched-row") {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(watched, key = { it.seriesUrl }) { entry ->
+                        Column(
+                            modifier = Modifier
+                                .elementMotionBlur(motionBlur)
+                                .width(140.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            PortraitSeriesCard(
+                                card = entry.toMediaCard(),
+                                onClick = { onWatchedClick(entry) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (entry.lastEpisodeTitle.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "Last: ${entry.lastEpisodeTitle}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IosButton(
+                                text = "Remove",
+                                onClick = { onRemoveWatched(entry) },
+                                style = IosButtonStyle.Outline,
+                                height = 30.dp,
+                            )
+                        }
                     }
                 }
             }
@@ -150,6 +216,7 @@ fun LibraryScreen(
         item(key = "clips-header") {
             IosSectionHeader(
                 text = "Clips",
+                modifier = Modifier.elementMotionBlur(motionBlur),
                 trailing = { CountLabel(clips.size) },
             )
         }
@@ -158,6 +225,7 @@ fun LibraryScreen(
                 MessageCard(
                     title = "No clips yet",
                     message = "While watching, tap Clip to timestamp the current moment and download that part later.",
+                    modifier = Modifier.elementMotionBlur(motionBlur),
                 )
             }
         } else {
@@ -166,6 +234,7 @@ fun LibraryScreen(
                     clip = clip,
                     onPlay = { onClipClick(clip) },
                     onRemove = { onRemoveClip(clip) },
+                    modifier = Modifier.elementMotionBlur(motionBlur),
                 )
             }
         }
@@ -186,6 +255,7 @@ private fun ClipCard(
     clip: TimestampClip,
     onPlay: () -> Unit,
     onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -193,7 +263,7 @@ private fun ClipCard(
 
     ZoomCard(
         onClick = onPlay,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         pressedScale = 0.98f,
     ) {
         GroupedCard(modifier = Modifier.fillMaxWidth()) {

@@ -85,6 +85,8 @@ object NativeBridge {
     external fun getSearchJson(query: String): ByteArray
     external fun getSeriesJson(url: String): ByteArray
     external fun resolveStreamJson(url: String): ByteArray
+    external fun getBrowseFiltersJson(): ByteArray
+    external fun getBrowseJson(url: String): ByteArray
 
     @JvmStatic
     fun httpGet(url: String, accept: String, referer: String): ByteArray? {

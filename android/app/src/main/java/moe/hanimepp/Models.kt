@@ -4,10 +4,14 @@ data class MediaCard(
     val url: String,
     val title: String,
     val posterUrl: String,
+    val slug: String = "",
     val thumbnailUrl: String = "",
     val brand: String = "",
     val views: String = "",
     val year: String = "",
+    val releaseDate: String = "",
+    val seriesTitle: String = "",
+    val episodeNumber: Int = 0,
     val episodes: Int = 0,
     val duration: Int = 0,
     val isSeries: Boolean = false,
@@ -30,8 +34,54 @@ data class HomeSection(
     val items: List<MediaCard>,
 )
 
+data class HomeTag(
+    val name: String,
+    val slug: String,
+    val videosCount: Int = 0,
+)
+
 data class HomeFeed(
     val sections: List<HomeSection>,
+    val tags: List<HomeTag> = emptyList(),
+)
+
+data class BrowseTag(
+    val name: String,
+    val slug: String,
+    val imageUrl: String = "",
+    val description: String = "",
+    val videosCount: Int = 0,
+)
+
+data class BrowseBrand(
+    val name: String,
+    val slug: String,
+    val logoUrl: String = "",
+    val videosCount: Int = 0,
+)
+
+data class BrowseFilters(
+    val tags: List<BrowseTag> = emptyList(),
+    val brands: List<BrowseBrand> = emptyList(),
+    val years: List<Int> = emptyList(),
+)
+
+data class BrowseQuery(
+    val sort: String = "recent",
+    val tagSlug: String = "",
+    val brandSlug: String = "",
+    val year: Int = 0,
+    val query: String = "",
+    val page: Int = 1,
+)
+
+data class BrowsePage(
+    val heading: String = "",
+    val page: Int = 1,
+    val lastPage: Int = 1,
+    val total: Int = 0,
+    val nextUrl: String = "",
+    val videos: List<MediaCard> = emptyList(),
 )
 
 data class Episode(
@@ -67,6 +117,14 @@ data class FavoriteSeries(
     val title: String,
     val posterUrl: String,
     val addedAt: Long,
+)
+
+data class WatchedSeries(
+    val seriesUrl: String,
+    val title: String,
+    val posterUrl: String,
+    val lastEpisodeTitle: String = "",
+    val watchedAt: Long = 0L,
 )
 
 data class TimestampClip(
@@ -160,6 +218,16 @@ fun FavoriteSeries.toMediaCard(): MediaCard = MediaCard(
     posterUrl = posterUrl,
     isSeries = true,
 )
+
+fun WatchedSeries.toMediaCard(): MediaCard = MediaCard(
+    url = seriesUrl,
+    title = title,
+    posterUrl = posterUrl,
+    isSeries = true,
+)
+
+/** Stable identifier for an upcoming episode/release entry. */
+fun MediaCard.upcomingKey(): String = slug.ifBlank { "$url|$title" }
 
 fun TimestampClip.toPlaybackRequest(): PlaybackRequest {
     val number = episodeNumber.coerceAtLeast(1)
