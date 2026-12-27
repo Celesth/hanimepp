@@ -175,68 +175,70 @@ fun HanimeppApp() {
 
                 is AppDestination.Tabs -> {
                     val tab = target.tab
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .hazeSource(hazeState),
-                    ) {
-                        when (tab) {
-                            "search" -> SearchScreen(
-                                onMediaClick = { card ->
-                                    startPlayback(card.toPlaybackRequest())
-                                },
-                            )
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .hazeSource(hazeState),
+                        ) {
+                            when (tab) {
+                                "search" -> SearchScreen(
+                                    onMediaClick = { card ->
+                                        startPlayback(card.toPlaybackRequest())
+                                    },
+                                )
 
-                            "settings" -> SettingsScreen(
-                                preferredQualityIndex = preferredQuality,
-                                onPreferredQualityChanged = { index ->
-                                    preferredQuality = index
-                                    preferences.edit().putInt("quality_index", index).apply()
-                                },
-                            )
+                                "settings" -> SettingsScreen(
+                                    preferredQualityIndex = preferredQuality,
+                                    onPreferredQualityChanged = { index ->
+                                        preferredQuality = index
+                                        preferences.edit().putInt("quality_index", index).apply()
+                                    },
+                                )
 
-                            else -> VideosScreen(
-                                history = history,
-                                onContinueWatching = { entry ->
-                                    startPlayback(entry.toPlaybackRequest())
-                                },
-                                onSeriesClick = { card -> selectedSeries = card },
-                                onPlayVideo = { card ->
-                                    startPlayback(card.toPlaybackRequest())
-                                },
+                                else -> VideosScreen(
+                                    history = history,
+                                    onContinueWatching = { entry ->
+                                        startPlayback(entry.toPlaybackRequest())
+                                    },
+                                    onSeriesClick = { card -> selectedSeries = card },
+                                    onPlayVideo = { card ->
+                                        startPlayback(card.toPlaybackRequest())
+                                    },
+                                )
+                            }
+                        }
+
+                        val items = remember {
+                            listOf(
+                                PillNavItem(
+                                    route = "videos",
+                                    title = "Videos",
+                                    selectedIcon = Icons.Filled.PlayArrow,
+                                    unselectedIcon = Icons.Filled.PlayArrow,
+                                ),
+                                PillNavItem(
+                                    route = "search",
+                                    title = "Search",
+                                    selectedIcon = Icons.Filled.Search,
+                                    unselectedIcon = Icons.Filled.Search,
+                                ),
+                                PillNavItem(
+                                    route = "settings",
+                                    title = "Settings",
+                                    selectedIcon = Icons.Filled.Settings,
+                                    unselectedIcon = Icons.Filled.Settings,
+                                ),
                             )
                         }
-                    }
-
-                    val items = remember {
-                        listOf(
-                            PillNavItem(
-                                route = "videos",
-                                title = "Videos",
-                                selectedIcon = Icons.Filled.PlayArrow,
-                                unselectedIcon = Icons.Filled.PlayArrow,
-                            ),
-                            PillNavItem(
-                                route = "search",
-                                title = "Search",
-                                selectedIcon = Icons.Filled.Search,
-                                unselectedIcon = Icons.Filled.Search,
-                            ),
-                            PillNavItem(
-                                route = "settings",
-                                title = "Settings",
-                                selectedIcon = Icons.Filled.Settings,
-                                unselectedIcon = Icons.Filled.Settings,
-                            ),
+                        FloatingPillBottomBar(
+                            items = items,
+                            currentRoute = tab,
+                            onSelect = { item -> currentTab = item.route },
+                            hazeState = hazeState,
+                            modifier = Modifier.align(Alignment.BottomCenter),
                         )
                     }
-                    FloatingPillBottomBar(
-                        items = items,
-                        currentRoute = tab,
-                        onSelect = { item -> currentTab = item.route },
-                        hazeState = hazeState,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
                 }
             }
         }
