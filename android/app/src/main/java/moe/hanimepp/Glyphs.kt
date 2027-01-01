@@ -146,3 +146,22 @@ fun TimestampCapsule(
         )
     }
 }
+
+/** Share glyph (three connected nodes) used by player and series actions. */
+@Composable
+fun ShareGlyph(
+    modifier: Modifier = Modifier,
+    color: Color = Color.White,
+) {
+    Canvas(modifier = modifier) {
+        val stroke = size.minDimension * 0.09f
+        val left = Offset(size.width * 0.24f, size.height * 0.50f)
+        val topRight = Offset(size.width * 0.76f, size.height * 0.22f)
+        val bottomRight = Offset(size.width * 0.76f, size.height * 0.78f)
+        drawLine(color, left, topRight, strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(color, left, bottomRight, strokeWidth = stroke, cap = StrokeCap.Round)
+        drawCircle(color, radius = size.minDimension * 0.13f, center = left)
+        drawCircle(color, radius = size.minDimension * 0.13f, center = topRight)
+        drawCircle(color, radius = size.minDimension * 0.13f, center = bottomRight)
+    }
+}

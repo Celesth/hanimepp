@@ -104,6 +104,10 @@ fun BrowseScreen(
         }
     }
 
+    val groupedVideos = remember((resultsState as? LoadState.Success)?.value?.videos) {
+        (resultsState as? LoadState.Success)?.value?.videos?.let { groupSeriesCards(it) }.orEmpty()
+    }
+
     val loadMore: () -> Unit = {
         val current = (resultsState as? LoadState.Success)?.value
         if (current != null && !loadingMore && current.page < current.lastPage) {
@@ -368,15 +372,16 @@ fun BrowseScreen(
                         }
                     } else {
                         itemsIndexed(
-                            items = page.videos,
+                            items = groupedVideos,
                             key = { index, card -> "${card.url}:$index" },
                         ) { _, card ->
+                            val displayCard = card.copy(
+                                posterUrl = card.posterUrl.ifBlank { card.thumbnailUrl },
+                                isSeries = true,
+                            )
                             PortraitSeriesCard(
-                                card = card.copy(
-                                    posterUrl = card.posterUrl.ifBlank { card.thumbnailUrl },
-                                    isSeries = true,
-                                ),
-                                onClick = { onMediaClick(card) },
+                                card = displayCard,
+                                onClick = { onMediaClick(displayCard) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .elementMotionBlur(motionBlur),

@@ -1,6 +1,7 @@
 package moe.hanimepp
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,14 +40,26 @@ import moe.hanimepp.ui.components.FloatingPillBottomBar
 import moe.hanimepp.ui.components.PillNavItem
 
 class MainActivity : ComponentActivity() {
+    private var pendingLink by mutableStateOf<MediaCard?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingLink = ShareUtils.parseIncomingLink(intent?.data)
         ReleaseScheduler.rescheduleAll(this)
         setContent {
             HanimeppTheme {
-                HanimeppApp()
+                HanimeppApp(
+                    incomingLink = pendingLink,
+                    onIncomingLinkHandled = { pendingLink = null },
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingLink = ShareUtils.parseIncomingLink(intent.data)
     }
 
     override fun onResume() {
@@ -66,7 +80,10 @@ private data class BrowseRequest(val initialTag: String)
 private fun sameUrl(a: String, b: String): Boolean = a.trimEnd('/') == b.trimEnd('/')
 
 @Composable
-fun HanimeppApp() {
+fun HanimeppApp(
+    incomingLink: MediaCard? = null,
+    onIncomingLinkHandled: () -> Unit = {},
+) {
     val context = LocalContext.current
     val preferences = remember {
         context.getSharedPreferences("hanimepp_preferences", Context.MODE_PRIVATE)
@@ -102,6 +119,15 @@ fun HanimeppApp() {
         favorites = libraryStore.loadFavorites()
         watched = libraryStore.loadWatched()
         clips = libraryStore.loadClips()
+    }
+
+    LaunchedEffect(incomingLink) {
+        if (incomingLink != null) {
+            playbackRequest = null
+            browseRequest = null
+            selectedSeries = incomingLink
+            onIncomingLinkHandled()
+        }
     }
 
     val notifiedReleaseKeys = remember(upcomingReleases) {
@@ -265,6 +291,10 @@ fun HanimeppApp() {
                             onPlay = { detail, episode ->
                                 startPlayback(PlaybackRequest(detail, episode))
                             },
+                            onTagClick = { tagSlug ->
+                                selectedSeries = null
+                                browseRequest = BrowseRequest(tagSlug)
+                            },
                         )
                     }
 
@@ -284,6 +314,9 @@ fun HanimeppApp() {
                                     "search" -> SearchScreen(
                                         onMediaClick = { card ->
                                             selectedSeries = card
+                                        },
+                                        onOpenBrowse = { tagSlug ->
+                                            browseRequest = BrowseRequest(tagSlug.orEmpty())
                                         },
                                     )
 
@@ -371,9 +404,6 @@ fun HanimeppApp() {
                                             val synced = upcomingStore.syncFromCards(cards)
                                             upcomingReleases = synced
                                             ReleaseScheduler.rescheduleAll(context, synced)
-                                        },
-                                        onOpenBrowse = { tagSlug ->
-                                            browseRequest = BrowseRequest(tagSlug.orEmpty())
                                         },
                                     )
                                 }

@@ -58,7 +58,6 @@ fun VideosScreen(
     onPlayVideo: (MediaCard) -> Unit,
     onToggleReleaseNotify: (MediaCard, Boolean) -> Unit,
     onUpcomingLoaded: (List<MediaCard>) -> Unit,
-    onOpenBrowse: (String?) -> Unit,
 ) {
     val context = LocalContext.current
     var state by remember { mutableStateOf<LoadState<HomeFeed>>(LoadState.Loading) }
@@ -202,40 +201,6 @@ fun VideosScreen(
             }
         }
 
-        item(key = "browse-shortcut") {
-            GroupedCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .elementMotionBlur(motionBlur),
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "Browse the catalogue",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "Filter by tag, studio, year and sort order on the hanime.moe browse page.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    IosButton(
-                        text = "Browse",
-                        onClick = { onOpenBrowse(null) },
-                        style = IosButtonStyle.Tonal,
-                        height = 38.dp,
-                    )
-                }
-            }
-        }
-
         when (val current = state) {
             LoadState.Loading -> item {
                 LoadingCard(
@@ -283,12 +248,19 @@ fun VideosScreen(
                             )
                         }
                         item(key = "section-row:${section.id}") {
+                            val displayItems = remember(section.id, section.items) {
+                                if (section.id == "upcoming") {
+                                    section.items
+                                } else {
+                                    groupSeriesCards(section.items)
+                                }
+                            }
                             LazyRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 itemsIndexed(
-                                    items = section.items,
+                                    items = displayItems,
                                     key = { index, card ->
                                         "${section.id}:$index:${card.upcomingKey()}"
                                     },
@@ -305,7 +277,9 @@ fun VideosScreen(
                                         PortraitSeriesCard(
                                             card = card,
                                             onClick = { onSeriesClick(card) },
-                                            modifier = Modifier.elementMotionBlur(motionBlur),
+                                            modifier = Modifier
+                                                .width(140.dp)
+                                                .elementMotionBlur(motionBlur),
                                         )
                                     } else {
                                         LandscapeVideoCard(
@@ -320,38 +294,7 @@ fun VideosScreen(
                     }
                 }
 
-                if (current.value.tags.isNotEmpty()) {
-                    item(key = "home-tags-header") {
-                        IosSectionHeader(
-                            text = "Browse by Tag",
-                            modifier = Modifier.elementMotionBlur(motionBlur),
-                            trailing = {
-                                Text(
-                                    text = "${current.value.tags.size}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            },
-                        )
-                    }
-                    item(key = "home-tags-row") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            current.value.tags.forEach { tag ->
-                                ChoiceChip(
-                                    label = tag.name,
-                                    selected = false,
-                                    onClick = { onOpenBrowse(tag.slug) },
-                                    modifier = Modifier.elementMotionBlur(motionBlur),
-                                )
-                            }
-                        }
-                    }
-                }
+
             }
         }
     }

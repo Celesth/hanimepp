@@ -63,10 +63,16 @@ struct BrowsePage {
     std::vector<VideoCard> videos;
 };
 
+struct SeriesTag {
+    std::string name;
+    std::string slug;
+};
+
 struct SeriesEpisode {
     std::string url;
     std::string title;
     std::string poster_url;
+    std::string thumbnail_url;
     int number{0};
 };
 
@@ -79,7 +85,7 @@ struct SeriesInfo {
     std::string status;
     std::string brand;
     std::string views;
-    std::vector<std::string> tags;
+    std::vector<SeriesTag> tags;
     std::vector<SeriesEpisode> episodes;
     std::string selected_episode_url;
 };

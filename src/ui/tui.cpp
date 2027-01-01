@@ -558,7 +558,7 @@ void draw_series_detail(
             if (i > 0) {
                 tags += ", ";
             }
-            tags += info.tags[i];
+            tags += info.tags[i].name;
         }
         for (const auto& line : wrap_text(tags, info_width)) {
             lead_lines.push_back(line);

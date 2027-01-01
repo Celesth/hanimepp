@@ -38,9 +38,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import moe.hanimepp.ui.components.GroupedCard
@@ -72,6 +76,48 @@ val qualityOptions = listOf(
 
 val PosterShape = RoundedCornerShape(12.dp)
 val CardShape = RoundedCornerShape(16.dp)
+
+/** Fixed two-line title area so long titles cannot push sibling cards around. */
+@Composable
+fun cardTitleHeight(): Dp {
+    val density = LocalDensity.current.density
+    return if (density >= 2.5f) 34.dp else 24.dp
+}
+
+@Composable
+fun cardTitleStyle(): TextStyle {
+    val highDensity = LocalDensity.current.density >= 2.5f
+    return MaterialTheme.typography.titleSmall.copy(
+        fontSize = if (highDensity) 13.sp else 11.sp,
+        lineHeight = if (highDensity) 16.sp else 11.sp,
+        fontWeight = FontWeight.Medium,
+    )
+}
+
+val CardMetaHeight = 16.dp
+
+@Composable
+fun SeasonBadge(
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    if (label.isBlank()) return
+    Box(
+        modifier = modifier
+            .padding(6.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color.Black.copy(alpha = 0.74f))
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
 
 @Composable
 fun PosterImage(
@@ -121,6 +167,7 @@ fun ZoomCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     pressedScale: Float = 0.93f,
+    revealKey: String? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -135,7 +182,7 @@ fun ZoomCard(
     )
     Box(
         modifier = modifier
-            .scrollReveal()
+            .scrollReveal(revealKey = revealKey)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -155,9 +202,12 @@ fun LandscapeVideoCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val titleHeight = cardTitleHeight()
+    val titleStyle = cardTitleStyle()
     ZoomCard(
         onClick = onClick,
         modifier = modifier.width(246.dp),
+        revealKey = "card:${card.url}",
     ) {
         Column(Modifier.fillMaxWidth()) {
             Box(
@@ -172,6 +222,12 @@ fun LandscapeVideoCard(
                     contentDescription = card.title,
                     modifier = Modifier.fillMaxSize(),
                 )
+                if (card.seasonLabel.isNotBlank()) {
+                    SeasonBadge(
+                        label = card.seasonLabel,
+                        modifier = Modifier.align(Alignment.TopStart),
+                    )
+                }
                 if (card.duration > 0) {
                     Box(
                         modifier = Modifier
@@ -192,22 +248,25 @@ fun LandscapeVideoCard(
             Spacer(Modifier.height(8.dp))
             Text(
                 text = card.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
+                style = titleStyle,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(titleHeight),
             )
-            if (card.metaLine.isNotBlank()) {
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = card.metaLine,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = card.metaLine,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(CardMetaHeight),
+            )
         }
     }
 }
@@ -218,39 +277,56 @@ fun PortraitSeriesCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier.width(140.dp),
 ) {
+    val titleHeight = cardTitleHeight()
+    val titleStyle = cardTitleStyle()
     ZoomCard(
         onClick = onClick,
         modifier = modifier,
+        revealKey = "card:${card.url}",
     ) {
         Column(Modifier.fillMaxWidth()) {
-            PosterImage(
-                url = card.posterUrl,
-                contentDescription = card.title,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(2f / 3f)
                     .clip(CardShape)
                     .background(Color(0xFF1C1C1E)),
-            )
+            ) {
+                PosterImage(
+                    url = card.posterUrl,
+                    contentDescription = card.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (card.seasonLabel.isNotBlank()) {
+                    SeasonBadge(
+                        label = card.seasonLabel,
+                        modifier = Modifier.align(Alignment.TopStart),
+                    )
+                }
+            }
             Spacer(Modifier.height(8.dp))
             Text(
                 text = card.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
+                style = titleStyle,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(titleHeight),
             )
-            if (card.metaLine.isNotBlank()) {
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = card.metaLine,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = card.metaLine,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(CardMetaHeight),
+            )
         }
     }
 }
@@ -266,6 +342,8 @@ fun UpcomingReleaseCard(
 ) {
     val date = parseReleaseDate(card.releaseDate)
     val released = date != null && date.isBefore(LocalDate.now())
+    val titleHeight = cardTitleHeight()
+    val titleStyle = cardTitleStyle()
     Column(
         modifier = modifier.width(150.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -273,6 +351,7 @@ fun UpcomingReleaseCard(
         ZoomCard(
             onClick = onOpen,
             modifier = Modifier.fillMaxWidth(),
+            revealKey = "upcoming:${card.url}",
         ) {
             Column(Modifier.fillMaxWidth()) {
                 Box(
@@ -308,11 +387,13 @@ fun UpcomingReleaseCard(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = card.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
+                    style = titleStyle,
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(titleHeight),
                 )
                 if (card.seriesTitle.isNotBlank() && card.seriesTitle != card.title) {
                     Spacer(Modifier.height(2.dp))
@@ -322,6 +403,9 @@ fun UpcomingReleaseCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(CardMetaHeight),
                     )
                 }
             }
@@ -366,6 +450,7 @@ fun ContinueWatchingCard(
     ZoomCard(
         onClick = onClick,
         modifier = modifier.width(268.dp),
+        revealKey = "continue:${entry.episodeUrl}",
     ) {
         Box(
             modifier = Modifier
@@ -446,21 +531,27 @@ fun HorizontalVideoRow(
     ZoomCard(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
+        revealKey = "row:${card.url}",
     ) {
         GroupedCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PosterImage(
-                    url = card.landscapeImageUrl,
-                    contentDescription = card.title,
+                Box(
                     modifier = Modifier
                         .width(132.dp)
                         .aspectRatio(16f / 9f)
                         .clip(PosterShape)
                         .background(Color(0xFF242426)),
-                )
+                ) {
+                    PosterImage(
+                        url = card.landscapeImageUrl,
+                        contentDescription = card.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -469,6 +560,9 @@ fun HorizontalVideoRow(
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(cardTitleHeight() + 8.dp),
                     )
                     if (card.metaLine.isNotBlank()) {
                         Spacer(Modifier.height(4.dp))

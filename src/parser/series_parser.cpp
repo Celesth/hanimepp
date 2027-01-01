@@ -26,6 +26,29 @@ std::string brand_name(const nlohmann::json& entry) {
     return json_text(*it, "name");
 }
 
+std::string slugify(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    bool last_dash = true;
+    for (const char raw : text) {
+        const unsigned char ch = static_cast<unsigned char>(raw);
+        if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
+            out.push_back(static_cast<char>(ch));
+            last_dash = false;
+        } else if (ch >= 'A' && ch <= 'Z') {
+            out.push_back(static_cast<char>(ch - 'A' + 'a'));
+            last_dash = false;
+        } else if (!last_dash) {
+            out.push_back('-');
+            last_dash = true;
+        }
+    }
+    while (!out.empty() && out.back() == '-') {
+        out.pop_back();
+    }
+    return out;
+}
+
 VideoCard parse_card(const nlohmann::json& entry, std::string_view base_url, bool series) {
     VideoCard card;
     card.is_series = series;
@@ -216,9 +239,14 @@ std::expected<SeriesInfo, ScrapeError> extract_series_info(
                     continue;
                 }
                 const std::string name = json_text(tag, "name");
-                if (!name.empty()) {
-                    info.tags.push_back(name);
+                if (name.empty()) {
+                    continue;
                 }
+                std::string slug = json_text(tag, "slug");
+                if (slug.empty()) {
+                    slug = slugify(name);
+                }
+                info.tags.push_back(SeriesTag{name, std::move(slug)});
             }
         }
     }
@@ -290,11 +318,16 @@ std::expected<SeriesInfo, ScrapeError> extract_series_info(
             : std::string{};
         if (!poster.empty()) {
             episode.poster_url = resolve_url(poster, base_url);
-        } else {
-            const std::string thumbnail = json_text(item, "thumbnail");
-            if (!thumbnail.empty()) {
-                episode.poster_url = resolve_url(thumbnail, base_url);
-            }
+        }
+        const std::string thumbnail = json_text(item, "thumbnail");
+        if (!thumbnail.empty()) {
+            episode.thumbnail_url = resolve_url(thumbnail, base_url);
+        }
+        if (episode.poster_url.empty()) {
+            episode.poster_url = episode.thumbnail_url;
+        }
+        if (episode.thumbnail_url.empty()) {
+            episode.thumbnail_url = episode.poster_url;
         }
         if (same_url(episode.url, requested_url)) {
             info.selected_episode_url = episode.url;
@@ -331,6 +364,7 @@ std::expected<SeriesInfo, ScrapeError> extract_series_info(
                 episode.url = info.url;
                 episode.title = info.title;
                 episode.poster_url = info.cover_url;
+                episode.thumbnail_url = info.cover_url;
                 episode.number = 1;
                 info.episodes.push_back(std::move(episode));
             }

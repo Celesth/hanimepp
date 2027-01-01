@@ -40,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +59,7 @@ fun SeriesDetailScreen(
     onToggleFavorite: (SeriesDetail) -> Unit,
     onBack: () -> Unit,
     onPlay: (SeriesDetail, Episode) -> Unit,
+    onTagClick: (String) -> Unit = {},
 ) {
     var state by remember(seriesUrl) { mutableStateOf<LoadState<SeriesDetail>>(LoadState.Loading) }
     var reloadToken by remember(seriesUrl) { mutableIntStateOf(0) }
@@ -157,6 +160,7 @@ fun SeriesDetailScreen(
                                 series = series,
                                 isFavorite = isFavorite(series.url),
                                 onToggleFavorite = { onToggleFavorite(series) },
+                                onTagClick = onTagClick,
                                 modifier = Modifier.elementMotionBlur(motionBlur),
                             )
                         }
@@ -241,22 +245,30 @@ private fun SeriesHeader(
     series: SeriesDetail,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
+    onTagClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     Column(
         modifier = modifier
             .fillMaxWidth()
             .scrollReveal(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        PosterImage(
-            url = series.coverUrl,
-            contentDescription = series.title,
+        Box(
             modifier = Modifier
                 .width(176.dp)
-                .height(252.dp)
-                .clip(PosterShape),
-        )
+                .aspectRatio(2f / 3f)
+                .clip(PosterShape)
+                .background(Color(0xFF1C1C1E)),
+        ) {
+            PosterImage(
+                url = series.coverUrl,
+                contentDescription = series.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         Spacer(Modifier.height(14.dp))
         Text(
             text = series.title,
@@ -289,21 +301,35 @@ private fun SeriesHeader(
             ) {
                 series.tags.forEach { tag ->
                     IosPill(
-                        text = tag,
+                        text = tag.name,
                         container = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f),
                         content = MaterialTheme.colorScheme.onBackground,
+                        onClick = { onTagClick(tag.slug) },
                     )
                 }
             }
         }
         Spacer(Modifier.height(14.dp))
-        IosButton(
-            text = if (isFavorite) "In Your library" else "Add to Your library",
-            onClick = onToggleFavorite,
-            icon = if (isFavorite) Icons.Filled.Check else null,
-            style = if (isFavorite) IosButtonStyle.Tonal else IosButtonStyle.Primary,
-            height = 42.dp,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IosButton(
+                text = if (isFavorite) "In Your library" else "Add to Your library",
+                onClick = onToggleFavorite,
+                icon = if (isFavorite) Icons.Filled.Check else null,
+                style = if (isFavorite) IosButtonStyle.Tonal else IosButtonStyle.Primary,
+                height = 42.dp,
+                modifier = Modifier.weight(1f),
+            )
+            IosButton(
+                text = "Share",
+                onClick = { ShareUtils.shareSeries(context, series) },
+                style = IosButtonStyle.Tonal,
+                height = 42.dp,
+            )
+        }
     }
 }
 
@@ -326,15 +352,22 @@ private fun EpisodeRow(
                 modifier = Modifier.padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PosterImage(
-                    url = episode.posterUrl.ifBlank { posterFallback },
-                    contentDescription = episodeTitle(episode, index),
+                Box(
                     modifier = Modifier
                         .width(118.dp)
                         .aspectRatio(16f / 9f)
                         .clip(PosterShape)
                         .background(Color(0xFF242426)),
-                )
+                ) {
+                    PosterImage(
+                        url = episode.thumbnailUrl.ifBlank {
+                            episode.posterUrl.ifBlank { posterFallback }
+                        },
+                        contentDescription = episodeTitle(episode, index),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(

@@ -223,19 +223,25 @@ object NativeApi {
 
     suspend fun fetchSeries(url: String, forceRefresh: Boolean = false): SeriesDetail =
         withContext(Dispatchers.IO) {
-            val json = cachedJson("series:$url", CACHE_SERIES_TTL_MS, forceRefresh) {
+            val json = cachedJson("series:v2:$url", CACHE_SERIES_TTL_MS, forceRefresh) {
                 NativeBridge.getSeriesJson(url)
             }
             val series = json.optJSONObject("series")
                 ?: throw ScrapeException("ParseFailed", describeError("ParseFailed"))
 
-            val tags = mutableListOf<String>()
+            val tags = mutableListOf<SeriesTag>()
             val tagsJson = series.optJSONArray("tags") ?: JSONArray()
             for (index in 0 until tagsJson.length()) {
-                val tag = tagsJson.optString(index, "")
-                if (tag.isNotBlank()) {
-                    tags.add(tag)
+                val tagObject = tagsJson.optJSONObject(index)
+                val name = if (tagObject != null) {
+                    tagObject.text("name")
+                } else {
+                    tagsJson.optString(index, "")
                 }
+                if (name.isBlank()) continue
+                val slug = tagObject?.text("slug").orEmpty().ifBlank { slugifyTag(name) }
+                if (slug.isBlank()) continue
+                tags.add(SeriesTag(name = name, slug = slug))
             }
 
             val episodes = mutableListOf<Episode>()
@@ -248,6 +254,7 @@ object NativeApi {
                         title = item.text("title"),
                         posterUrl = item.text("poster_url"),
                         number = item.integer("number"),
+                        thumbnailUrl = item.text("thumbnail_url"),
                     )
                 )
             }
@@ -498,6 +505,13 @@ object NativeApi {
         "PlaybackFailed" -> "Could not start playback."
         "ImageFailed" -> "Could not decode the image."
         else -> "Request failed ($code)."
+    }
+
+    private fun slugifyTag(value: String): String {
+        return value.lowercase(Locale.US)
+            .trim()
+            .replace(Regex("[^a-z0-9]+"), "-")
+            .trim('-')
     }
 
     private fun JSONObject.text(key: String): String {

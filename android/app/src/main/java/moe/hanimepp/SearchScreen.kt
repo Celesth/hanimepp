@@ -1,5 +1,6 @@
 package moe.hanimepp
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,13 +17,16 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,7 +39,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import moe.hanimepp.ui.components.GroupedCard
 import moe.hanimepp.ui.components.IosButton
+import moe.hanimepp.ui.components.IosButtonStyle
 import moe.hanimepp.ui.components.IosLargeTitle
 import moe.hanimepp.ui.components.IosSectionHeader
 import moe.hanimepp.ui.components.SquirclePillShape
@@ -43,12 +49,26 @@ import moe.hanimepp.ui.components.bitChordTextFieldColors
 import moe.hanimepp.ui.components.floatingBottomBarClearance
 
 @Composable
-fun SearchScreen(onMediaClick: (MediaCard) -> Unit) {
+fun SearchScreen(
+    onMediaClick: (MediaCard) -> Unit,
+    onOpenBrowse: (String?) -> Unit = {},
+) {
     var query by rememberSaveable { mutableStateOf("") }
     var state by remember { mutableStateOf<LoadState<List<MediaCard>>?>(null) }
     var lastQuery by rememberSaveable { mutableStateOf("") }
+    var availableTags by remember { mutableStateOf<List<HomeTag>>(emptyList()) }
     val scope = rememberCoroutineScope()
     val motionBlur = rememberScrollMotionBlurState()
+
+    LaunchedEffect(Unit) {
+        availableTags = try {
+            NativeApi.fetchHome().tags
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
 
     val submit: () -> Unit = {
         val trimmed = query.trim()
@@ -121,8 +141,53 @@ fun SearchScreen(onMediaClick: (MediaCard) -> Unit) {
                     height = 54.dp,
                 )
             }
+            Spacer(Modifier.height(12.dp))
+            GroupedCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Browse the catalogue",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Filter by tag, studio, year and sort order.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    IosButton(
+                        text = "Browse",
+                        onClick = { onOpenBrowse(null) },
+                        style = IosButtonStyle.Tonal,
+                        height = 36.dp,
+                    )
+                }
+            }
+            if (availableTags.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    availableTags.forEach { tag ->
+                        ChoiceChip(
+                            label = tag.name,
+                            selected = false,
+                            onClick = { onOpenBrowse(tag.slug) },
+                        )
+                    }
+                }
+            }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
 
         Box(
             modifier = Modifier
@@ -168,7 +233,7 @@ fun SearchScreen(onMediaClick: (MediaCard) -> Unit) {
                 }
 
                 is LoadState.Success -> {
-                    val results = current.value
+                    val results = groupSeriesCards(current.value)
                     if (results.isEmpty()) {
                         Column(
                             modifier = Modifier
@@ -200,12 +265,13 @@ fun SearchScreen(onMediaClick: (MediaCard) -> Unit) {
                                 )
                             }
                             items(results, key = { it.url }) { card ->
+                                val displayCard = card.copy(
+                                    posterUrl = card.posterUrl.ifBlank { card.thumbnailUrl },
+                                    isSeries = true,
+                                )
                                 PortraitSeriesCard(
-                                    card = card.copy(
-                                        posterUrl = card.posterUrl.ifBlank { card.thumbnailUrl },
-                                        isSeries = true,
-                                    ),
-                                    onClick = { onMediaClick(card) },
+                                    card = displayCard,
+                                    onClick = { onMediaClick(displayCard) },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .elementMotionBlur(motionBlur),

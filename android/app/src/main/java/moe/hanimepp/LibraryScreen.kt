@@ -271,15 +271,19 @@ private fun ClipCard(
                 modifier = Modifier.padding(10.dp),
                 verticalAlignment = Alignment.Top,
             ) {
-                PosterImage(
-                    url = clip.posterUrl,
-                    contentDescription = clip.seriesTitle,
+                Box(
                     modifier = Modifier
                         .width(78.dp)
                         .aspectRatio(2f / 3f)
                         .clip(PosterShape)
                         .background(Color(0xFF242426)),
-                )
+                ) {
+                    PosterImage(
+                        url = clip.posterUrl,
+                        contentDescription = clip.seriesTitle,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(

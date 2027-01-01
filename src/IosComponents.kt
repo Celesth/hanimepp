@@ -270,11 +270,19 @@ fun IosPill(
     content: Color,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    onClick: (() -> Unit)? = null,
 ) {
     Box(
         modifier = modifier
             .clip(SquirclePillShape())
             .background(container)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(onClick = onClick)
+                } else {
+                    Modifier
+                }
+            )
             .padding(horizontal = 10.dp, vertical = 5.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

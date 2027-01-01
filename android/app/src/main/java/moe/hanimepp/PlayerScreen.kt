@@ -485,6 +485,7 @@ private fun PlayerContent(
                                 )
                             )
                         )
+                        .windowInsetsPadding(WindowInsets.displayCutout)
                         .padding(horizontal = 18.dp)
                         .padding(top = 12.dp, bottom = 24.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -542,6 +543,23 @@ private fun PlayerContent(
                     ) {
                         BookmarkGlyph(
                             filled = isFavorite,
+                            modifier = Modifier.size(20.dp),
+                            color = Color.White,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    PlayerGlyphButton(
+                        contentDescription = "Share episode",
+                        onClick = {
+                            ShareUtils.shareEpisode(
+                                context = context,
+                                title = episodeTitle(request.episode, 0),
+                                url = request.episode.url,
+                            )
+                            bumpControls()
+                        },
+                    ) {
+                        ShareGlyph(
                             modifier = Modifier.size(20.dp),
                             color = Color.White,
                         )
@@ -614,12 +632,28 @@ private fun PlayerContent(
                                 )
                             )
                         )
+                        .windowInsetsPadding(WindowInsets.displayCutout)
                         .padding(horizontal = 20.dp)
                         .padding(top = 34.dp, bottom = 12.dp),
                 ) {
                     val maxDuration = durationMs.coerceAtLeast(1L).toFloat()
                     val sliderValue = (scrubPosition ?: positionMs.toFloat())
                         .coerceIn(0f, maxDuration)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = formatTime(scrubPosition?.toLong() ?: positionMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = " / ${formatTime(durationMs)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.68f),
+                        )
+                    }
                     Slider(
                         value = sliderValue,
                         onValueChange = { value ->
@@ -650,20 +684,12 @@ private fun PlayerContent(
                             .height(30.dp),
                     )
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = formatTime(scrubPosition?.toLong() ?: positionMs),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                        )
-                        Text(
-                            text = " / ${formatTime(durationMs)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.68f),
-                        )
-                        Spacer(Modifier.weight(1f))
                         ControlChip(
                             label = "Quality: ${qualityOptions[qualityIndex].label}",
                             onClick = {
@@ -672,7 +698,6 @@ private fun PlayerContent(
                             },
                         )
                         if (stream.subtitles.isNotEmpty()) {
-                            Spacer(Modifier.width(8.dp))
                             ControlChip(
                                 label = if (subtitleIndex < 0) {
                                     "Subtitles: Off"
@@ -685,7 +710,6 @@ private fun PlayerContent(
                                 },
                             )
                         }
-                        Spacer(Modifier.width(8.dp))
                         PlayerActionChip(
                             text = clipNotice ?: "Clip ${formatTime(positionMs)}",
                             onClick = {
@@ -699,7 +723,6 @@ private fun PlayerContent(
                                 color = Color.White,
                             )
                         }
-                        Spacer(Modifier.width(8.dp))
                         ControlChip(
                             label = "Menu",
                             onClick = {

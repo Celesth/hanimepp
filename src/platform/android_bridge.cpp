@@ -79,7 +79,10 @@ nlohmann::json tag_json(const hanimepp::BrowseTag& tag) {
 nlohmann::json series_json(const hanimepp::SeriesInfo& info) {
     nlohmann::json tags = nlohmann::json::array();
     for (const auto& tag : info.tags) {
-        tags.push_back(tag);
+        tags.push_back({
+            {"name", tag.name},
+            {"slug", tag.slug},
+        });
     }
 
     nlohmann::json episodes = nlohmann::json::array();
@@ -88,6 +91,7 @@ nlohmann::json series_json(const hanimepp::SeriesInfo& info) {
             {"url", episode.url},
             {"title", episode.title},
             {"poster_url", episode.poster_url},
+            {"thumbnail_url", episode.thumbnail_url},
             {"number", episode.number},
         });
     }

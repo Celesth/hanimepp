@@ -15,6 +15,8 @@ data class MediaCard(
     val episodes: Int = 0,
     val duration: Int = 0,
     val isSeries: Boolean = false,
+    val seasonCount: Int = 0,
+    val seasonLabel: String = "",
 ) {
     val landscapeImageUrl: String
         get() = thumbnailUrl.ifBlank { posterUrl }
@@ -25,6 +27,7 @@ data class MediaCard(
             if (year.isNotBlank()) add(year)
             if (views.isNotBlank()) add("$views views")
             if (isSeries && episodes > 0) add("$episodes eps")
+            if (seasonLabel.isNotBlank()) add(seasonLabel)
         }.joinToString(" · ")
 }
 
@@ -84,11 +87,17 @@ data class BrowsePage(
     val videos: List<MediaCard> = emptyList(),
 )
 
+data class SeriesTag(
+    val name: String,
+    val slug: String,
+)
+
 data class Episode(
     val url: String,
     val title: String,
     val posterUrl: String,
     val number: Int,
+    val thumbnailUrl: String = "",
 )
 
 data class SeriesDetail(
@@ -100,7 +109,7 @@ data class SeriesDetail(
     val status: String,
     val brand: String,
     val views: String,
-    val tags: List<String>,
+    val tags: List<SeriesTag>,
     val episodes: List<Episode>,
     val selectedEpisodeUrl: String = "",
 )

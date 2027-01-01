@@ -27,6 +27,11 @@ val hasReleaseSigning =
         !releaseStorePassword.isNullOrBlank() &&
         !releaseKeyAlias.isNullOrBlank() &&
         !releaseKeyPassword.isNullOrBlank()
+// A stable fallback keystore is committed so CI builds (and future releases)
+// keep the same signature even when repository signing secrets are absent.
+// That prevents "package conflicts with an existing package" update errors.
+val fallbackKeystoreFile = rootProject.file("keystore/hanimepp-release.jks")
+val hasFallbackSigning = fallbackKeystoreFile.exists()
 
 android {
     namespace = "moe.hanimepp"
@@ -65,13 +70,20 @@ android {
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
             }
+        } else if (hasFallbackSigning) {
+            create("release") {
+                storeFile = fallbackKeystoreFile
+                storePassword = "hanimepp-release"
+                keyAlias = "hanimepp"
+                keyPassword = "hanimepp-release"
+            }
         }
     }
 
     buildTypes {
         getByName("release") {
             isMinifyEnabled = false
-            signingConfig = if (hasReleaseSigning) {
+            signingConfig = if (hasReleaseSigning || hasFallbackSigning) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
